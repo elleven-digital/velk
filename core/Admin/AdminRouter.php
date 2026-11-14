@@ -159,7 +159,21 @@ final class AdminRouter
         $router->post($prefix . '/forms/{id}/submissions/{sid}/delete', [FormController::class, 'deleteSubmission']);
         $router->post($prefix . '/forms/{id}/submissions/{sid}/not-spam', [FormController::class, 'markNotSpam']);
         $router->post($prefix . '/forms/{id}/submissions/{sid}/spam', [FormController::class, 'markSpam']);
+        // Inscrições (formulário com `registration`): a operação do bloco e
+        // as ações por inscrição. Todas POST — escrita no painel nunca é
+        // alcançável por link. O lead de um formulário de inscrição é a
+        // inscrição (tabela `registrations`), não um envio: apagar, spam e
+        // "não é spam" têm a versão dela aqui, e as de `submissions/{sid}`
+        // respondem 404 num formulário com `registration` (e vice-versa).
+        $router->post($prefix . '/forms/{id}/registration', [FormController::class, 'saveRegistration']);
+        $router->post($prefix . '/forms/{id}/registrations/{rid}/cancel', [FormController::class, 'cancelRegistration']);
+        $router->post($prefix . '/forms/{id}/registrations/{rid}/resend', [FormController::class, 'resendRegistration']);
+        $router->post($prefix . '/forms/{id}/registrations/{rid}/confirm', [FormController::class, 'confirmRegistration']);
+        $router->post($prefix . '/forms/{id}/registrations/{rid}/delete', [FormController::class, 'deleteRegistration']);
+        $router->post($prefix . '/forms/{id}/registrations/{rid}/spam', [FormController::class, 'markRegistrationSpam']);
+        $router->post($prefix . '/forms/{id}/registrations/{rid}/not-spam', [FormController::class, 'markRegistrationNotSpam']);
         $router->get($prefix . '/forms/{id}/submissions/{sid}/file/{field}', [FormController::class, 'downloadFile']);
+        $router->get($prefix . '/forms/{id}/registrations/{rid}/file/{field}', [FormController::class, 'downloadRegistrationFile']);
 
         $router->get($prefix . '/orders', [OrderController::class, 'index']);
         $router->get($prefix . '/orders/{id}', [OrderController::class, 'show']);

@@ -6,6 +6,7 @@ namespace Velk\Commands;
 
 use Velk\App;
 use Velk\Models\FormSubmission;
+use Velk\Models\Registration;
 use Velk\Services\FormCsv;
 
 /**
@@ -15,7 +16,9 @@ use Velk\Services\FormCsv;
  * Os mesmos padrões do botão do painel — ponto e vírgula, BOM, todas as
  * colunas, todas as datas —, e as mesmas regras, que moram em
  * `Velk\Services\FormCsv`: um caminho não produz um arquivo diferente do
- * outro. Só leads reais (aprovados e completos), como no painel.
+ * outro. Só leads reais (aprovados e completos), como no painel — num
+ * formulário com `registration`, as inscrições confirmadas (e as pendentes,
+ * com `--pending`), lidas de `registrations`.
  *
  * O stdout é o arquivo e nada mais; erro vai para a stderr. É o stdout que a
  * skill do Velk recebe ao rodar este comando no servidor por SSH, então
@@ -41,7 +44,8 @@ final class Forms
             return 1;
         }
 
-        $available = FormCsv::columns($form, fn(string $key): string => __raw($key));
+        $hasRegistration = $app->config->formHasRegistration($formId);
+        $available = FormCsv::columns($form, fn(string $key): string => __raw($key), $hasRegistration);
         $opts = self::options($flags, $available);
         if (isset($opts['error'])) {
             fwrite($err, $opts['error'] . "\n");
@@ -56,8 +60,17 @@ final class Forms
         // exportRows() a faz na chamada — não deixa um arquivo pela metade.
         // Banco inacessível de saída nem chega aqui: o bin/velk conecta no
         // boot e para antes, com "Setup error" e saída 2.
+        //
+        // Formulário com `registration` exporta as inscrições (ele não grava
+        // nada em `form_submissions`): só confirmadas, e `--pending` inclui as
+        // pendentes, como o `pending=1` do painel. Cancelada e spam nunca saem.
         try {
-            $rows = FormSubmission::exportRows($formId, $opts['filters']);
+            if ($hasRegistration) {
+                $opts['filters']['status'] = FormCsv::registrationFilter(!empty($flags['pending']));
+                $rows = Registration::exportRows($formId, $opts['filters']);
+            } else {
+                $rows = FormSubmission::exportRows($formId, $opts['filters']);
+            }
             FormCsv::write($out, $rows, $opts['columns'], $opts['sep'], $opts['bom']);
         } catch (\Throwable $e) {
             fwrite($err, 'Export failed: ' . $e->getMessage() . "\n");

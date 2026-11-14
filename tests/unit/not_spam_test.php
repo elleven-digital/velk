@@ -87,7 +87,7 @@ test('o botão só aparece no que foi bloqueado', function () {
     $antes = substr($src, 0, $i);
     $ultimaCond = strrpos($antes, '$s->blockedBy !== null');
     check($ultimaCond !== false, 'botão não está atrás de checagem de blockedBy');
-    check($ultimaCond > strrpos($antes, '<?php foreach ($submissions'),
+    check($ultimaCond > strrpos($antes, '<?php foreach ($leads'),
         'a checagem precisa estar dentro do laço das submissões');
 });
 

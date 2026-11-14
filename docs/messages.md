@@ -78,6 +78,7 @@ algo) é o tema.
 | `form_status($id)` | envio de formulário |
 | `member_status()` | entrar, cadastrar, senha, assinatura |
 | `store_status()` | carrinho e pedido |
+| `registration_status()` | botões da página da inscrição (confirmar, cancelar) |
 | resposta JSON | os mesmos, quando o envio é AJAX |
 
 ## Vocabulário
@@ -98,13 +99,19 @@ algo) é o tema.
 | `form_completed` | o lead já foi concluído — inclusive por outro envio final simultâneo — ou bloqueado como spam pelo painel; nos três casos o token morreu e não abre mais o lead |
 | `invalid_step` | `_step` além da etapa pendente, fora do intervalo declarado, `_step` diferente de 1 sem vir `_step_token` junto, ou `_step` AUSENTE vindo `_step_token` — os dois últimos são o mesmo descuido de encanamento no tema |
 | `incomplete_lead` | etapa final faltando obrigatório de etapa anterior; os nomes vêm em `errors`. Redesenhar a etapa final com esses erros não resolve — os campos não estão nela: mande a visitante DE VOLTA para a etapa que os declara |
+| `check_email` | inscrição aceita **com confirmação** (`registration.confirm: true`, o padrão); `status` `success`. É o mesmo código para e-mail novo, pendente, já confirmado e para o bot do honeypot, de propósito: a tela não revela quem está inscrito. Vem com `message` se o formulário declara `success_message`. Nunca vem com `event` |
+| `registration_confirmed` | inscrição criada **sem confirmação** (`confirm: false`): nasce confirmada; `status` `success`, com `event`. É o mesmo código que `registration_status()` devolve quando a pessoa confirma — uma frase só serve aos dois |
+| `already_registered` | `confirm: false` e o e-mail já tem inscrição ativa; erro. Com confirmação ligada isto nunca aparece — a resposta seria `check_email` |
+| `registration_not_open` | as inscrições ainda não abriram (data de abertura no painel); erro |
+| `registration_closed` | passou do encerramento ou foi encerrada à mão no painel; erro |
+| `registration_full` | acabaram as vagas; erro |
 
 ### Erros de campo — dentro de `errors`
 
 | Código | Params | Quando |
 |---|---|---|
 | `required` | — | campo obrigatório em branco |
-| `max_length` | `max` | passou de `maxlength` |
+| `max_length` | `max` | passou de `maxlength` — ou, num formulário com `registration`, o campo de e-mail da inscrição (`email_field`) passou de 255 caracteres (`max` 255) |
 | `invalid_email` | — | não é email |
 | `invalid_url` | — | não é URL |
 | `invalid_number` | — | não é número |
@@ -175,6 +182,37 @@ formulário de login pelo de código, que posta na rota `two_factor`. O status
 continua `two_factor` enquanto o código estiver errado, para a tela não
 voltar ao login. Responde 200, não 422, porque não é falha.
 
+### Inscrições — `registration_status()`
+
+Para a página do tema onde o link do e-mail leva (`registration.page`): lê e
+**apaga** o código que o último `POST /registration` (botão confirmar ou
+cancelar) deixou, ou `null` se não houve. Sem `params`.
+
+| Código | `status` | Quando |
+|---|---|---|
+| `registration_confirmed` | `success` | a pessoa confirmou |
+| `registration_cancelled` | `success` | a pessoa cancelou |
+| `already_confirmed` | `info` | confirmar o que já estava confirmado (duplo clique, F5) |
+| `already_cancelled` | `info` | confirmar ou cancelar o que já estava cancelado |
+| `registration_not_found` | `error` | `POST /registration` sem inscrição aberta nesta sessão: outro navegador, cookie apagado, ou o link girou. Mande a pessoa abrir o link do e-mail de novo — nunca é erro 500 |
+| `registration_not_open` | `error` | confirmar sem reserva, antes da abertura |
+| `registration_closed` | `error` | confirmar sem reserva, depois do encerramento |
+| `registration_full` | `error` | confirmar sem reserva, sem vaga |
+| `session_expired` | `error` | CSRF inválido |
+
+`info` existe para "nada mudou, e está tudo bem": não pinte de vermelho. Os
+três `registration_not_open` / `registration_closed` / `registration_full`
+também chegam em `form_status()` (envio com as inscrições fechadas) e em
+`registration_state()['code']` (para a página decidir se mostra o formulário).
+Uma **reserva ainda válida sempre confirma**, mesmo esgotado ou encerrado —
+esses três só aparecem para quem confirma sem reserva (a pendente venceu, ou
+veio de "não é spam"). O envio do formulário com `registration` usa ainda os
+reaproveitados `session_expired` e `rate_limited` (`params.minutes`, a janela
+inteira de 60 minutos; o teto é de 100 envios por hora, por IP e formulário).
+
+Em JSON (`Accept: application/json`) é a mesma forma `{ status, code }` — 200,
+ou 422 para `error` — e `event` só em `registration_confirmed`.
+
 ### Loja — `store_status()`
 
 | Código | Quando |
@@ -201,6 +239,17 @@ function tema_mensagens(): array
         'validation_failed'   => 'Verifique os campos destacados.',
         'invalid_credentials' => 'Email ou senha incorretos.',
         'rate_limited'        => 'Muitas tentativas. Tente de novo em {minutes} minuto(s).',
+        // Inscrições (formulário com `registration`):
+        'check_email'            => 'Quase lá! Confira seu e-mail para confirmar a inscrição.',
+        'already_registered'     => 'Este e-mail já está inscrito.',
+        'registration_not_open'  => 'As inscrições ainda não abriram.',
+        'registration_closed'    => 'As inscrições estão encerradas.',
+        'registration_full'      => 'As vagas acabaram.',
+        'registration_confirmed' => 'Inscrição confirmada. Te esperamos!', // também o sucesso de um formulário com confirm: false
+        'registration_cancelled' => 'Inscrição cancelada. A vaga foi liberada.',
+        'already_confirmed'      => 'Esta inscrição já estava confirmada.',
+        'already_cancelled'      => 'Esta inscrição já estava cancelada.',
+        'registration_not_found' => 'Não achamos sua inscrição neste navegador. Abra de novo o link que enviamos por e-mail.',
         // …um por código que este site usa.
     ];
 }

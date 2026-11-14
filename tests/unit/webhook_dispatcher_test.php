@@ -282,7 +282,7 @@ test('dispatch: $handlers=false (bool) continua tratado como falsy — sem log, 
     check_same(1, count($lines));
 });
 
-// --- (h) integração: PublicFormController::dispatchWebhook com
+// --- (h) integração: FormLeadEffects::dispatchWebhook (antes no PublicFormController) com
 // $form['webhook'] = 42 — o call site real que expôs o bug (lê o valor CRU
 // de site.json, sem normalização prévia pelo Config). Alcançado via
 // Reflection por ser método privado de instância (mesmo padrão de
@@ -299,14 +299,12 @@ if (!function_exists('wd_make_submission')) {
     }
 }
 
-test('PublicFormController::dispatchWebhook com webhook=42 no site.json não lança (TypeError) — só loga e retorna', function () {
+test('FormLeadEffects::dispatchWebhook com webhook=42 no site.json não lança (TypeError) — só loga e retorna', function () {
     wd_reset();
-    $method = new ReflectionMethod(PublicFormController::class, 'dispatchWebhook');
     $threw = false;
-    $lines = wd_capture_log(function () use ($method, &$threw) {
+    $lines = wd_capture_log(function () use (&$threw) {
         try {
-            $method->invoke(
-                new PublicFormController(),
+            \Velk\Services\FormLeadEffects::dispatchWebhook(
                 'contato',
                 ['webhook' => 42],
                 wd_make_submission(),

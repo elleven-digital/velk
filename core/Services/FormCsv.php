@@ -4,7 +4,8 @@ declare(strict_types=1);
 
 namespace Velk\Services;
 
-use Velk\Models\FormSubmission;
+use Velk\Models\Lead;
+use Velk\Models\Registration;
 use Velk\Params;
 
 /**
@@ -27,6 +28,16 @@ final class FormCsv
 
     /** Chave de grupo: um checkbox só no painel, uma coluna por parâmetro. */
     public const GROUP_PARAMS = '@params';
+
+    /** Chave de grupo: um checkbox só no painel, três colunas de situação no arquivo. */
+    public const GROUP_REGISTRATION = '@registration';
+
+    /**
+     * As colunas de situação da inscrição, só de formulário com `registration`.
+     * O rótulo é a própria chave, como nos parâmetros: é o nome que se
+     * reimporta numa planilha ou CRM, e traduzi-lo quebraria a reimportação.
+     */
+    public const REGISTRATION = ['registration_status', 'registration_confirmed_at', 'registration_cancelled_at'];
 
     /**
      * Os metadados, na ordem do arquivo, com a chave de i18n do rótulo.
@@ -74,9 +85,14 @@ final class FormCsv
      *
      * @param array<string,mixed>     $formDef `forms.<id>` do site.json
      * @param callable(string):string $label   resolve uma chave de i18n
+     * @param bool                    $registration o formulário gera inscrições
+     *        (`Config::formHasRegistration()`): só então as colunas de
+     *        situação entram, depois dos parâmetros. Vem de fora, e não de
+     *        `$formDef['registration']`, porque um `registration` malformado
+     *        faz o motor tratar o formulário como comum.
      * @return list<array{key:string, label:string, group:string}>
      */
-    public static function columns(array $formDef, callable $label): array
+    public static function columns(array $formDef, callable $label, bool $registration = false): array
     {
         $cols = [];
         foreach ((array) ($formDef['fields'] ?? []) as $field) {
@@ -101,6 +117,12 @@ final class FormCsv
 
         foreach (Params::WHITELIST as $key) {
             $cols[] = ['key' => $key, 'label' => $key, 'group' => 'params'];
+        }
+
+        if ($registration) {
+            foreach (self::REGISTRATION as $key) {
+                $cols[] = ['key' => $key, 'label' => $key, 'group' => 'registration'];
+            }
         }
 
         return $cols;
@@ -140,8 +162,11 @@ final class FormCsv
      * PURO — o padrão da exportação: só os campos do formulário. É o que o
      * painel traz marcado, o que o CLI exporta sem `--cols` e o que um link
      * sem colunas leva. Metadados e rastreamento são opcionais: marca-se o
-     * grupo no painel, ou pede-se `@meta`/`@params`. Um formulário sem campo
-     * nenhum exporta tudo o que tem, em vez de um arquivo sem coluna.
+     * grupo no painel, ou pede-se `@meta`/`@params`. As colunas de situação
+     * da inscrição são a exceção: num formulário com `registration` fazem
+     * parte do padrão, porque um CSV de inscritos sem a situação não diz
+     * quem confirmou. Um formulário sem campo nenhum exporta tudo o que tem,
+     * em vez de um arquivo sem coluna.
      *
      * @param list<array{key:string, label:string, group:string}> $available
      * @return list<array{key:string, label:string, group:string}>
@@ -149,7 +174,14 @@ final class FormCsv
     public static function defaults(array $available): array
     {
         $fields = array_values(array_filter($available, fn(array $c): bool => $c['group'] === 'field'));
-        return $fields !== [] ? $fields : $available;
+        if ($fields === []) {
+            return $available;
+        }
+        // Ordem de `$available`: campos, depois a situação (nunca antes dos campos).
+        return array_merge($fields, array_values(array_filter(
+            $available,
+            fn(array $c): bool => $c['group'] === 'registration'
+        )));
     }
 
     /**
@@ -184,7 +216,8 @@ final class FormCsv
         $out = [];
         foreach ($available as $col) {
             $byGroup = ($col['group'] === 'meta' && isset($want[self::GROUP_META]))
-                || ($col['group'] === 'params' && isset($want[self::GROUP_PARAMS]));
+                || ($col['group'] === 'params' && isset($want[self::GROUP_PARAMS]))
+                || ($col['group'] === 'registration' && isset($want[self::GROUP_REGISTRATION]));
             $byKey = isset($want[$col['key']]) && !isset($owned[$col['key']]);
             $owned[$col['key']] = true;
             if ($byGroup || $byKey) {
@@ -206,11 +239,25 @@ final class FormCsv
      */
     public static function unknown(array $requested, array $available): array
     {
-        $known = [self::GROUP_META => true, self::GROUP_PARAMS => true];
+        $known = [self::GROUP_META => true, self::GROUP_PARAMS => true, self::GROUP_REGISTRATION => true];
         foreach ($available as $col) {
             $known[$col['key']] = true;
         }
         return array_values(array_filter($requested, fn(string $r): bool => !isset($known[$r])));
+    }
+
+    /**
+     * PURO — o recorte de situação da exportação de inscrições, o filtro
+     * `status` de `Registration::exportRows()`: só confirmadas, ou `active`
+     * (confirmadas e pendentes) quando se pede as pendentes — o `pending=1`
+     * do painel e o `--pending` do CLI dizem a mesma coisa por aqui.
+     * Cancelada e bloqueada nunca saem, e isso o `exportQuery()` de lá
+     * garante sozinho: quem cancelou deixou a lista de inscritos, e spam não
+     * é inscrito.
+     */
+    public static function registrationFilter(bool $includePending): string
+    {
+        return $includePending ? 'active' : 'confirmed';
     }
 
     /**
@@ -261,15 +308,22 @@ final class FormCsv
      * `referer` vêm do cliente HTTP, e um parâmetro é texto livre de até 255
      * caracteres.
      *
+     * O lead é um envio (`FormSubmission`) ou uma inscrição (`Registration`):
+     * campos, metadados e parâmetros têm as mesmas colunas nos dois (ver
+     * `LeadFields`). As colunas de situação só têm valor numa inscrição — é
+     * ela mesma quem as carrega; num envio a célula é vazia, e um formulário
+     * de mensagem nem oferece essas colunas.
+     *
      * @param array{key:string, label:string, group:string} $column
      */
-    public static function cell(FormSubmission $s, array $column): string
+    public static function cell(Lead $lead, array $column): string
     {
         $key = $column['key'];
         $value = match ($column['group']) {
-            'field'  => self::fieldValue($s->data[$key] ?? null),
-            'meta'   => self::metaValue($s, $key),
-            'params' => (string) ($s->params[$key] ?? ''),
+            'field'  => self::fieldValue($lead->data[$key] ?? null),
+            'meta'   => self::metaValue($lead, $key),
+            'params' => (string) ($lead->params[$key] ?? ''),
+            'registration' => $lead instanceof Registration ? self::registrationValue($lead, $key) : '',
             default  => '',
         };
         return self::escape($value);
@@ -298,13 +352,14 @@ final class FormCsv
     }
 
     /**
-     * Emite BOM, cabeçalho e uma linha por submissão no handle recebido.
+     * Emite BOM, cabeçalho e uma linha por lead no handle recebido.
      *
      * Chamada UMA vez por arquivo, inclusive na exportação em blocos: quem
      * lê em blocos passa um gerador que os percorre por dentro
-     * (`FormSubmission::exportRows()`), e não chama `write()` por bloco. É o
-     * que mantém BOM e cabeçalho saindo uma vez só, sem flag de "já emiti"
-     * guardada aqui — estado escondido que a próxima pessoa não esperaria.
+     * (`FormSubmission::exportRows()` ou `Registration::exportRows()`), e não
+     * chama `write()` por bloco. É o que mantém BOM e cabeçalho saindo uma
+     * vez só, sem flag de "já emiti" guardada aqui — estado escondido que a
+     * próxima pessoa não esperaria.
      *
      * Não abre nem fecha o handle: o painel passa `php://output`, o CLI passa
      * `STDOUT`, o teste passa `php://memory` para ler de volta.
@@ -319,7 +374,7 @@ final class FormCsv
      * a exceção como "Export failed", com saída 1.
      *
      * @param resource $out
-     * @param iterable<FormSubmission> $rows
+     * @param iterable<Lead> $rows
      * @param list<array{key:string, label:string, group:string}> $columns
      * @throws \RuntimeException quando uma escrita é recusada
      */
@@ -331,13 +386,24 @@ final class FormCsv
         // `$escape = ''` explícito: é o CSV da RFC 4180 (aspas dobradas, sem
         // barra invertida), e omitir o argumento é depreciado desde o PHP 8.4.
         self::ensureWritten(fputcsv($out, array_column($columns, 'label'), $sep, '"', ''));
-        foreach ($rows as $s) {
+        foreach ($rows as $lead) {
             $line = [];
             foreach ($columns as $col) {
-                $line[] = self::cell($s, $col);
+                $line[] = self::cell($lead, $col);
             }
             self::ensureWritten(fputcsv($out, $line, $sep, '"', ''));
         }
+    }
+
+    /** A célula de uma coluna de situação da inscrição. */
+    private static function registrationValue(Registration $r, string $key): string
+    {
+        return match ($key) {
+            'registration_status'       => $r->status,
+            'registration_confirmed_at' => (string) $r->confirmedAt,
+            'registration_cancelled_at' => (string) $r->cancelledAt,
+            default                     => '',
+        };
     }
 
     /** O retorno de uma escrita do `write()`: false é recusa, e vira exceção. */
@@ -365,16 +431,16 @@ final class FormCsv
      * (`AAAA-MM-DD HH:MM:SS`): não ambíguo, ordena certo em qualquer
      * ferramenta, e o Excel reconhece como data e hora em qualquer idioma.
      */
-    private static function metaValue(FormSubmission $s, string $key): string
+    private static function metaValue(Lead $lead, string $key): string
     {
         return match ($key) {
-            'id'           => (string) $s->id,
-            'created_at'   => $s->createdAt,
-            'ip'           => (string) $s->ip,
-            'user_agent'   => (string) $s->userAgent,
-            'referer'      => (string) $s->referer,
-            'email_status' => (string) $s->emailStatus,
-            'sent_to'      => (string) $s->sentTo,
+            'id'           => (string) $lead->id,
+            'created_at'   => $lead->createdAt,
+            'ip'           => (string) $lead->ip,
+            'user_agent'   => (string) $lead->userAgent,
+            'referer'      => (string) $lead->referer,
+            'email_status' => (string) $lead->emailStatus,
+            'sent_to'      => (string) $lead->sentTo,
             default        => '',
         };
     }

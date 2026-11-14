@@ -3,7 +3,8 @@
  * @var array $form
  * @var string $formId
  * @var string $siteName
- * @var \Velk\Models\FormSubmission $submission
+ * @var \Velk\Models\Lead $submission  o envio, ou a inscrição num formulário
+ *      com `registration` — o link do arquivo vem de `adminPath()`
  * @var array $values
  * @var array $fields
  */
@@ -60,7 +61,7 @@ $label = (string) ($form['label'] ?? $formId);
                       <?= e((string) ($rawValue['name'] ?? '')) ?>
                       <span style="color:#6b6b6b;font-size:12px;">(<?= e(human_filesize((int) ($rawValue['size'] ?? 0))) ?>)</span>
                       <br>
-                      <a href="<?= e(absolute_admin_url('forms/' . $formId . '/submissions/' . $submission->id . '/file/' . $name)) ?>" style="color:#0a0a0a;">Baixar no painel</a>
+                      <a href="<?= e(absolute_admin_url($submission->adminPath() . '/file/' . $name)) ?>" style="color:#0a0a0a;">Baixar no painel</a>
                     <?php else: ?>
                       <?= $value === '' ? '<span style="color:#a3a3a3">—</span>' : e($value) ?>
                     <?php endif; ?>

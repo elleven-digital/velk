@@ -4,10 +4,11 @@ declare(strict_types=1);
 
 namespace Velk;
 
-use Velk\Models\FormRecipient;
-use Velk\Models\FormSettings;
 use Velk\Models\FormSubmission;
+use Velk\Models\Registration;
+use Velk\Services\FormLeadEffects;
 use Velk\Services\FormUploadService;
+use Velk\Services\RegistrationService;
 use Velk\Services\TurnstileService;
 use Velk\Services\WebhookDispatcher;
 
@@ -129,6 +130,12 @@ final class PublicFormController
         // criação daquele lead já passou pelos dois filtros abaixo.
         $isFirstStep = $stepPlan === null || $stepPlan['action'] === 'create';
 
+        // `forms.<id>.registration` (já com os padrões; null = formulário
+        // comum, inclusive quando a declaração está malformada ou vem junto
+        // com `steps`). Lido aqui porque o honeypot logo abaixo precisa dele
+        // para mentir com o código certo.
+        $registration = $app->config->formRegistration($formId);
+
         // Honeypot — silently treat as success when the hidden field is filled.
         // The response is a deliberate lie so the bot doesn't learn it was
         // caught; nothing is persisted. Note there is NO conversion event
@@ -163,7 +170,11 @@ final class PublicFormController
             // `submitted`. O token fica de fora justamente aqui: sem lead
             // para continuar, `successPayload()` põe um descartável — ver o
             // docblock dele.
-            return $this->respond($request, $formId, $back, self::successPayload($form, $stepPlan, $totalSteps, self::newDiscardableToken()));
+            //
+            // `$registration` vai pelo mesmo motivo: num formulário de
+            // inscrição o sucesso verdadeiro é `check_email`/`registration_confirmed`, e
+            // um `submitted` aqui denunciaria o bot.
+            return $this->respond($request, $formId, $back, self::successPayload($form, $stepPlan, $totalSteps, self::newDiscardableToken(), $registration));
         }
 
         // Turnstile — DEPOIS do honeypot de propósito: o honeypot é grátis e
@@ -210,6 +221,26 @@ final class PublicFormController
 
         [$values, $errors] = $this->validate($fields, $request->post, $request->files);
 
+        // Inscrição sem e-mail não tem identidade nem para onde mandar o link.
+        // O `schema:validate` exige `required` no `email_field`, mas o runtime
+        // não depende disso: o site.json que esqueceu recebe o mesmo
+        // `required` que um campo obrigatório receberia.
+        //
+        // E o teto da coluna: o e-mail vira `registrations.email`
+        // (VARCHAR(255)), e o filtro de e-mail e o `maxlength` padrão (1000)
+        // deixam passar mais que isso — o INSERT estouraria no MySQL estrito,
+        // um 500 para a pessoa. Mesmo `max_length` que o `maxlength` do campo
+        // daria. Só aqui: o formulário comum guarda o envio em JSON, sem teto.
+        if ($registration !== null) {
+            $emailField = $registration['email_field'];
+            $email = (string) ($values[$emailField] ?? '');
+            if (!isset($errors[$emailField]) && $email === '') {
+                $errors[$emailField] = ['code' => 'required'];
+            } elseif (!isset($errors[$emailField]) && mb_strlen($email) > Registration::EMAIL_MAX) {
+                $errors[$emailField] = ['code' => 'max_length', 'params' => ['max' => Registration::EMAIL_MAX]];
+            }
+        }
+
         if ($errors !== []) {
             // Um campo de arquivo pode ter sido gravado com sucesso mesmo
             // que OUTRO campo do mesmo POST tenha reprovado — a submissão
@@ -229,6 +260,21 @@ final class PublicFormController
         // the visitor came in directly.
         $params = Params::fromSession($app->session);
 
+        // Formulário com `registration`: daqui em diante as regras são outras
+        // (vagas, período, uma inscrição por e-mail, efeitos de lead só na
+        // confirmação) e moram no RegistrationService. A resposta continua
+        // saindo por `respond()`, então JSON, flash e fila de eventos são os
+        // de sempre.
+        if ($registration !== null) {
+            return $this->respond($request, $formId, $back, RegistrationService::submit(
+                $formId,
+                $form,
+                $registration,
+                $values,
+                $request,
+                $params
+            ));
+        }
 
         // Grava primeiro — mesmo que o e-mail falhe, o dado fica.
         //
@@ -386,25 +432,12 @@ final class PublicFormController
         // o contrato declarado, e o lead acumulado chega pelo `$context`.
         $leadValues = $stepPlan === null ? $values : $submission->data;
 
-        $settings = FormSettings::forForm($formId);
-        $event = [
-            'name' => 'velk_form_success',
-            'data' => [
-                'form_id'       => $formId,
-                'submission_id' => $submission->id,
-                // (object) para os dois: são mapas por contrato, e sem o
-                // cast um vazio sairia como `[]` em vez de `{}`. O tipo não
-                // pode mudar entre uma conversão com campanha e uma direta —
-                // é justamente a estabilidade que permite montar um container
-                // GTM uma vez e reusar em todo site.
-                'params'        => (object) $params,
-                'user_data'     => (object) ClientEvents::buildUserData($settings->userDataFields, $leadValues),
-            ],
-            'snippet' => $settings->conversionSnippet,
-        ];
+        // Evento de conversão (montagem em FormLeadEffects::conversionEvent, que
+        // explica o porquê do cast para objeto nos dois mapas).
+        $event = FormLeadEffects::conversionEvent($formId, $submission, $leadValues, $params);
 
         // Email the recipients configured in the admin panel.
-        $this->dispatchEmail($formId, $form, $submission, $leadValues);
+        FormLeadEffects::notifyTeam($formId, $form, $submission, $leadValues);
 
         // Dispatch user-defined webhook(s) declared in site.json. Runs
         // AFTER email so a slow external HTTP call can't delay the
@@ -415,7 +448,7 @@ final class PublicFormController
         //
         // `$stepPlan['step'] ?? 1` e `max(1, $totalSteps)` são o valor de
         // sempre (1/1) quando o formulário não usa `steps`.
-        $this->dispatchWebhook(
+        FormLeadEffects::dispatchWebhook(
             $formId,
             $form,
             $submission,
@@ -485,6 +518,14 @@ final class PublicFormController
      *
      * Gravar é server-side e não muda um byte da resposta. O bot continua
      * vendo o mesmo sucesso falso de sempre.
+     *
+     * ─── Formulário de inscrição ─────────────────────────────────────────
+     *
+     * Com `registration`, o spam vai para `registrations`, como inscrição
+     * BLOQUEADA (`RegistrationService::recordBlocked()`): é lá que o painel
+     * de um formulário de inscrição procura, e é de lá que o "não é spam" o
+     * devolve como pendente. Bloqueada não segura vaga nem identidade, e
+     * nada é enviado — o mesmo silêncio de cima.
      */
     private static function recordSpam(
         string $formId,
@@ -506,16 +547,23 @@ final class PublicFormController
         $fields = (array) ($form['fields'] ?? []);
 
         try {
+            $values = self::spamValues($fields, $request);
+            // Atribuição vai junto: se for falso positivo, saber de qual
+            // campanha veio o lead é metade do valor de tê-lo recuperado.
+            $params = Params::fromSession($app->session);
+            $registration = $app->config->formRegistration($formId);
+            if ($registration !== null) {
+                RegistrationService::recordBlocked($formId, $registration, $values, $request, $params, $blockedBy);
+                return;
+            }
             FormSubmission::create([
                 'form_id'    => $formId,
                 'blocked_by' => $blockedBy,
-                'data'       => self::spamValues($fields, $request),
+                'data'       => $values,
                 'ip'         => $request->ip(),
                 'user_agent' => $request->userAgent(),
                 'referer'    => $request->server['HTTP_REFERER'] ?? null,
-                // Atribuição vai junto: se for falso positivo, saber de qual
-                // campanha veio o lead é metade do valor de tê-lo recuperado.
-                'params'     => Params::fromSession($app->session),
+                'params'     => $params,
             ]);
         } catch (\Throwable $e) {
             // Registrar spam NUNCA pode quebrar a resposta. Se quebrasse, um
@@ -605,12 +653,20 @@ final class PublicFormController
      * etapa 2 do bot recebe `invalid_token`. Igualar também aquela resposta
      * exigiria fazer token desconhecido suceder falsamente, e aí um visitante
      * real com token vencido perderia os dados em silêncio.
+     *
+     * `$registration` (o `Config::formRegistration()`) troca o `submitted`
+     * por `check_email` (com confirmação) ou `registration_confirmed` (sem). A montagem
+     * mora em `RegistrationService::successPayload()`, que é também o que o
+     * envio real de inscrição devolve — assim o honeypot e o sucesso real
+     * saem do MESMO método, como aqui. `registration` não convive com
+     * `steps`, então o ramo de etapa acima nunca o vê.
      */
     private static function successPayload(
         array $form,
         ?array $stepPlan = null,
         int $totalSteps = 0,
-        ?string $token = null
+        ?string $token = null,
+        ?array $registration = null
     ): array {
         if ($stepPlan !== null && !$stepPlan['completes']) {
             return [
@@ -627,6 +683,10 @@ final class PublicFormController
                 // exatamente o lead encalhado que esta task foi corrigir.
                 'token'       => $token,
             ];
+        }
+
+        if ($registration !== null) {
+            return RegistrationService::successPayload($form, $registration);
         }
 
         $payload = ['status' => 'success', 'code' => 'submitted'];
@@ -834,155 +894,10 @@ final class PublicFormController
         return $values;
     }
 
-    private function dispatchEmail(string $formId, array $form, FormSubmission $submission, array $values): void
-    {
-        $recipients = FormRecipient::forForm($formId);
-        if ($recipients === []) {
-            $submission->markEmail('skipped', 'no recipients configured');
-            return;
-        }
-
-        $siteName = (string) (App::instance()->config->site('site.name') ?? 'Velk');
-        $subjectTpl = (string) ($form['subject'] ?? sprintf('[%s] Novo envio em %s', $siteName, (string) ($form['label'] ?? $formId)));
-        $subject = self::interpolate($subjectTpl, $values);
-
-        $emailView = new View(App::instance()->config->path('core') . '/Admin/views');
-        $html = $emailView->render('emails/form-submission', [
-            'form'       => $form,
-            'formId'     => $formId,
-            'siteName'   => $siteName,
-            'submission' => $submission,
-            'values'     => $values,
-            'fields'     => (array) ($form['fields'] ?? []),
-        ]);
-
-        $mailer = Mailer::fromEnv();
-        $sentTo = [];
-        $errors = [];
-
-        foreach ($recipients as $r) {
-            try {
-                $mailer->send($r->email, $subject, $html);
-                $sentTo[] = $r->email;
-            } catch (\Throwable $e) {
-                $errors[] = $r->email . ': ' . $e->getMessage();
-            }
-        }
-
-        if ($sentTo === []) {
-            $submission->markEmail('failed', implode(' | ', $errors), null);
-            error_log('[Velk] Form email failed: ' . implode(' | ', $errors));
-        } else {
-            $submission->markEmail(
-                $errors === [] ? 'sent' : 'partial',
-                $errors === [] ? null : implode(' | ', $errors),
-                implode(', ', $sentTo)
-            );
-        }
-    }
-
-    /**
-     * Invokes user-defined webhook function(s) for a form. The function name(s)
-     * come from `site.json → forms.<id>.webhook`, which accepts either:
-     *
-     *   "webhook": "send_to_crm"                    (single handler)
-     *   "webhook": ["send_to_crm", "notify_slack"]  (multiple handlers)
-     *
-     * The handlers themselves must be defined in `theme/functions.php`,
-     * which App::register() loads at boot. Expected signature:
-     *
-     *   function name(string $formId, array $values, array $context): void
-     *
-     * $values has the validated form fields (same array used for DB + email).
-     * $context bundles the submission metadata so handlers can attribute
-     * the lead, log the IP, or attach UTM/click ID data without depending
-     * on the FormSubmission class directly.
-     *
-     * Errors are caught and logged via error_log — the submit flow never
-     * fails because a webhook misbehaved. Tradeoff: silent failures need
-     * to be discovered via server logs. Adding a webhook_status column to
-     * form_submissions would make this visible in the admin; intentionally
-     * left for a follow-up.
-     *
-     * v3.8.0: `$step`/`$totalSteps` (default 1/1, o caso sem etapas) fazem o
-     * `$context` trazer também `step`/`total_steps`/`completed`/`data` — ver
-     * o docblock de webhookContext(), a montagem compartilhada com o
-     * `step_webhook` de dispatchStepWebhook() logo abaixo.
-     */
-    private function dispatchWebhook(
-        string $formId,
-        array $form,
-        FormSubmission $submission,
-        array $values,
-        int $step = 1,
-        int $totalSteps = 1
-    ): void {
-        $webhook = $form['webhook'] ?? null;
-        if ($webhook === null || $webhook === '' || $webhook === []) {
-            return;
-        }
-
-        // Snapshot dos metadados. Array puro (não o model) para o handler
-        // poder serializar e encaminhar à vontade — útil ao mandar para API
-        // externa, que não conhece os tipos do Velk. Ver webhookContext().
-        //
-        // `true` fixo, não uma variável: este método só é alcançado com
-        // `$completed === true` (o `if (!$completed)` de submit() retorna
-        // antes de chegar aqui).
-        $context = self::webhookContext($submission, $step, $totalSteps, true);
-
-        // Normalização, function_exists, invoke + try/catch por handler
-        // agora vivem em Velk\Services\WebhookDispatcher (mesmo dispatch
-        // usado pelo webhook global de pagamento). O label vira o prefixo
-        // das linhas de log: "[Velk webhook form=<id>] fn=<name>: ..."
-        // (antes era "[Velk webhook] form=<id> fn=<name>: ..." — mesma
-        // informação, na mesma ordem, só o fechamento do colchete se
-        // deslocou pra depois de "form=<id>", já que o dispatcher é
-        // genérico e sempre fecha o colchete logo antes de "fn=" — ver
-        // task-1-report.md).
-        WebhookDispatcher::dispatch($webhook, "Velk webhook form={$formId}", [$formId, $values, $context]);
-    }
-
-    /**
-     * O `$context` dos webhooks — um lugar só, para as duas chaves
-     * (`webhook` e `step_webhook`) nunca divergirem.
-     *
-     * As quatro últimas são acréscimo puro: um handler que já existe não as
-     * lê e não percebe. Num formulário sem etapas elas valem `step: 1`,
-     * `total_steps: 1`, `completed: true` e `data` igual ao `$values`.
-     *
-     * `data` é o lead ACUMULADO, e existe porque o `$values` de um
-     * `step_webhook` da etapa 2 traz só os campos daquela etapa — o handler
-     * que sincroniza o CRM precisa do e-mail da etapa 1 para saber QUAL
-     * contato atualizar. Sem esta chave, todo handler iria ao banco buscar o
-     * que o engine já tinha na mão.
-     *
-     * `completed` não é derivável de `step === total_steps`. O caso claro é o
-     * dono do site encurtar o `steps` com lead em andamento: um lead pendente
-     * na etapa 3 de 3, o `site.json` passa a declarar 2 etapas, a visitante
-     * reenvia a 2 — chega `step: 2`, `total_steps: 2`, e ainda assim nada
-     * completou, porque o ponteiro dela continua na 3. Quem sabe se fechou é
-     * o `resolveStep()`, e é de lá que este valor vem.
-     */
-    private static function webhookContext(
-        FormSubmission $submission,
-        int $step,
-        int $totalSteps,
-        bool $completed
-    ): array {
-        return [
-            'submission_id' => $submission->id,
-            'ip'            => $submission->ip,
-            'user_agent'    => $submission->userAgent,
-            'referer'       => $submission->referer,
-            'params'        => $submission->params,
-            'created_at'    => $submission->createdAt,
-            'step'          => $step,
-            'total_steps'   => $totalSteps,
-            'completed'     => $completed,
-            'data'          => $submission->data,
-        ];
-    }
+    // dispatchEmail(), dispatchWebhook() e webhookContext() — e o docblock que
+    // explica cada decisão deles — moraram aqui até a v3.10; agora vivem em
+    // Velk\Services\FormLeadEffects, para a confirmação de inscrição disparar
+    // os mesmos efeitos fora do submit().
 
     /**
      * `forms.<id>.step_webhook` — a cada etapa gravada, a primeira inclusive.
@@ -998,7 +913,7 @@ final class PublicFormController
      * função ausente ou que lança é capturada e logada, nunca quebra o envio.
      *
      * O que NÃO é igual, e vale saber antes de pendurar coisa lenta aqui: o
-     * `webhook` roda depois do `dispatchEmail()` justamente para uma chamada
+     * `webhook` roda depois do e-mail (`notifyTeam()`) justamente para uma chamada
      * externa lenta não atrasar o aviso a quem recebe o lead. Este roda
      * ANTES, porque na etapa intermediária não há e-mail nenhum e a resposta
      * da visitante é que está esperando. Na etapa final os dois disparam, e aí
@@ -1026,7 +941,7 @@ final class PublicFormController
         WebhookDispatcher::dispatch(
             $webhook,
             "Velk step webhook form={$formId}",
-            [$formId, $values, self::webhookContext($submission, $step, $totalSteps, $completed)]
+            [$formId, $values, FormLeadEffects::webhookContext($submission, $step, $totalSteps, $completed)]
         );
     }
 
@@ -1113,13 +1028,5 @@ final class PublicFormController
             return false;
         }
         return in_array($token, $all[$formId], true);
-    }
-
-    private static function interpolate(string $template, array $values): string
-    {
-        return preg_replace_callback('/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/', function ($m) use ($values) {
-            $key = $m[1];
-            return isset($values[$key]) ? (string) $values[$key] : $m[0];
-        }, $template) ?? $template;
     }
 }

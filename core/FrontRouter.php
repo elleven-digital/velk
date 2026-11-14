@@ -98,8 +98,13 @@ final class FrontRouter
      * chave — ou com key quebrada — cai no 404 genérico do engine. O typo é
      * acusado pelo schema:validate; aqui o fallback é silencioso de propósito
      * (o visitante nunca vê um erro de config).
+     *
+     * Público para as rotas fixas do front que respondem a uma PESSOA e não
+     * passam por aqui — o link de inscrição do e-mail
+     * (`RegistrationController::open()`): quem clica num link velho cai no
+     * 404 do site, com o tema em volta, e não na página crua do motor.
      */
-    private static function renderNotFound(Config $config): Response
+    public static function renderNotFound(Config $config): Response
     {
         $key = $config->notFoundPageKey();
         if ($key === null) {
@@ -123,9 +128,16 @@ final class FrontRouter
      * remaining path when a match is found, or null when the path
      * has no language prefix (default-language URL).
      *
+     * Público porque a inscrição precisa da MESMA leitura fora daqui: o
+     * `POST /forms/{id}` não passa pelo FrontRouter, e o idioma da inscrição
+     * sai do prefixo do Referer (RegistrationService). Uma regra só de "o que
+     * é prefixo de idioma" — duas divergiriam no primeiro ajuste. Quem chama
+     * confere antes se o i18n está ligado (aqui não se olha isso) e passa o
+     * caminho já sem o base path (`Request::stripBasePath()`).
+     *
      * @return array{language: string, path: string}|null
      */
-    private static function detectLanguagePrefix(string $path): ?array
+    public static function detectLanguagePrefix(string $path): ?array
     {
         if ($path === '' || $path === '/') return null;
 

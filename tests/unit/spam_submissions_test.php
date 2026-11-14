@@ -133,8 +133,9 @@ test('estrutural: email, webhook e evento vivem DEPOIS do retorno do antispam', 
     // calar; atualize a agulha junto com a chamada.
     $honeypot  = strpos($src, "recordSpam(\$formId, \$form, \$request, 'honeypot')");
     $turnstile = strpos($src, "recordSpam(\$formId, \$form, \$request, 'turnstile')");
-    $webhook   = strpos($src, '$this->dispatchWebhook(');
-    $evento    = strpos($src, "'name' => 'velk_form_success'");
+    $webhook   = strpos($src, 'FormLeadEffects::dispatchWebhook(');
+    // O evento agora é montado em FormLeadEffects::conversionEvent().
+    $evento    = strpos($src, 'FormLeadEffects::conversionEvent(');
 
     check($honeypot !== false && $turnstile !== false, 'os dois pontos de gravação precisam existir');
     check($honeypot < $webhook, 'honeypot deve retornar antes do dispatchWebhook');

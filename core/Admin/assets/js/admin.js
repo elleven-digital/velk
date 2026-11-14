@@ -826,6 +826,9 @@ const readFieldValue = (fieldEl) => {
   const type = fieldEl.dataset.fieldType || 'text';
   if (type === 'boolean') return !!fieldEl.querySelector('input[type="checkbox"]')?.checked;
   if (type === 'select') return fieldEl.querySelector('select')?.value ?? null;
+  // Grupo de opções (radio): o valor da marcada. Sem este ramo cairia no
+  // `input` genérico abaixo e devolveria sempre o valor da PRIMEIRA opção.
+  if (type === 'radio') return fieldEl.querySelector('input[type="radio"]:checked')?.value ?? null;
   const input = fieldEl.querySelector('input, textarea');
   return input ? input.value : null;
 };

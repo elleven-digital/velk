@@ -69,13 +69,7 @@ final class Request
     public static function capture(string $basePath = ''): Request
     {
         $uri = $_SERVER['REQUEST_URI'] ?? '/';
-        $path = parse_url($uri, PHP_URL_PATH) ?: '/';
-        $path = '/' . trim($path, '/');
-
-        if ($basePath !== '' && ($path === $basePath || str_starts_with($path, $basePath . '/'))) {
-            $path = substr($path, strlen($basePath));
-            $path = $path === '' ? '/' : '/' . trim($path, '/');
-        }
+        $path = self::stripBasePath(parse_url($uri, PHP_URL_PATH) ?: '/', $basePath);
 
         return new self(
             $_SERVER['REQUEST_METHOD'] ?? 'GET',
@@ -86,6 +80,29 @@ final class Request
             $_SERVER,
             $_COOKIE
         );
+    }
+
+    /**
+     * O caminho como o roteador o vê: barras das pontas normalizadas e o
+     * base path da instalação (`APP_BASE_PATH`, subdiretório) tirado — só
+     * quando ele é o segmento inteiro (`/velk` ou `/velk/…`, nunca
+     * `/velkaria`).
+     *
+     * Público para quem precisa ler OUTRA URL do próprio site do mesmo jeito
+     * que o request atual foi lido — o idioma de uma inscrição sai do
+     * prefixo do Referer (RegistrationService), e o prefixo vem depois do
+     * base path.
+     */
+    public static function stripBasePath(string $path, string $basePath): string
+    {
+        $path = '/' . trim($path, '/');
+
+        if ($basePath !== '' && ($path === $basePath || str_starts_with($path, $basePath . '/'))) {
+            $path = substr($path, strlen($basePath));
+            $path = $path === '' ? '/' : '/' . trim($path, '/');
+        }
+
+        return $path;
     }
 
     private static function parseHeaders(array $server): array

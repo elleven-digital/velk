@@ -3,11 +3,11 @@
 declare(strict_types=1);
 
 use Velk\Models\FormSubmission;
-use Velk\PublicFormController;
+use Velk\Services\FormLeadEffects;
 
 /**
  * Regressão do refactor pra WebhookDispatcher (task 1 do payment-webhook —
- * ver core/Services/WebhookDispatcher.php): PublicFormController::dispatchWebhook
+ * ver core/Services/WebhookDispatcher.php): FormLeadEffects::dispatchWebhook (antes no PublicFormController)
  * precisa continuar chamando os handlers declarados em `forms.<id>.webhook`
  * com EXATAMENTE os mesmos argumentos posicionais de antes ($formId,
  * $values, $context montado a partir da submission), preservar o no-op
@@ -26,8 +26,7 @@ use Velk\PublicFormController;
 if (!function_exists('pfc_dispatch_webhook')) {
     function pfc_dispatch_webhook(string $formId, array $form, FormSubmission $submission, array $values): void
     {
-        $method = new ReflectionMethod(PublicFormController::class, 'dispatchWebhook');
-        $method->invoke(new PublicFormController(), $formId, $form, $submission, $values);
+        FormLeadEffects::dispatchWebhook($formId, $form, $submission, $values);
     }
 }
 

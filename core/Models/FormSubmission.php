@@ -7,25 +7,19 @@ namespace Velk\Models;
 use Velk\App;
 use Velk\Services\FormUploadService;
 
-final class FormSubmission
+/**
+ * O envio de um formulário de MENSAGEM (`form_submissions`). Um formulário
+ * com `registration` não grava aqui: grava em `registrations` (ver
+ * `Registration`). O que os dois têm em comum como lead vem de `LeadFields`
+ * e da interface `Lead`.
+ */
+final class FormSubmission implements Lead
 {
-    public int $id;
-    public string $formId;
-    public array $data = [];
-    public ?string $ip = null;
-    public ?string $userAgent = null;
-    public ?string $referer = null;
-    public ?string $emailStatus = null;   // 'sent' | 'failed' | null
-    public ?string $emailError = null;
-    public ?string $sentTo = null;
-    /**
-     * Qual antispam reprovou: 'honeypot', 'turnstile', ou null (aprovada).
-     *
-     * Só existe linha bloqueada quando o formulário declara `keep_spam` no
-     * site.json. Sem a flag, a submissão é descartada como sempre foi — a
-     * coluna fica NULL para todo mundo e nada muda.
-     */
-    public ?string $blockedBy = null;
+    use LeadFields;
+
+    /** A tabela de `markEmail()` (ver `LeadFields`). */
+    private const TABLE = 'form_submissions';
+
     /**
      * A etapa que falta preencher. **`NULL` = completo** — e é essa
      * inversão que faz a coluna nascer correta em toda linha que já existe.
@@ -40,19 +34,6 @@ final class FormSubmission
      * vazado de lead antigo não tem nem como ser procurado.
      */
     public ?string $stepToken = null;
-    // UTM attribution captured from session at submission time.
-    /**
-     * Parâmetros de rastreamento atribuídos à visita (UTM + click IDs),
-     * governados pela whitelist de Velk\Params. Só as chaves realmente
-     * capturadas — array vazio quando a visita foi direta.
-     *
-     * @var array<string, string>
-     */
-    public array $params = [];
-    
-    // Only whitelist keys with a value; empty when the visitor didn't
-    // arrive through a tracked ad click.
-    public string $createdAt;
 
     /** Máximo de caracteres do rótulo na lista de preenchimentos. */
     public const PREVIEW_MAX_LENGTH = 60;
@@ -313,16 +294,7 @@ final class FormSubmission
     public static function fromRow(array $row): self
     {
         $s = new self();
-        $s->id = (int) $row['id'];
-        $s->formId = (string) $row['form_id'];
-        $s->data = is_string($row['data'] ?? null) ? (array) (json_decode($row['data'], true) ?? []) : [];
-        $s->ip = $row['ip'] ?? null;
-        $s->userAgent = $row['user_agent'] ?? null;
-        $s->referer = $row['referer'] ?? null;
-        $s->emailStatus = $row['email_status'] ?? null;
-        $s->emailError = $row['email_error'] ?? null;
-        $s->sentTo = $row['sent_to'] ?? null;
-        $s->blockedBy = $row['blocked_by'] ?? null;
+        $s->hydrateLeadFields($row);
         // Null-coalesce porque uma base pré-migration não tem as colunas —
         // e ausente significa exatamente o mesmo que NULL: completo.
         $s->pendingStep = isset($row['pending_step']) && $row['pending_step'] !== null
@@ -331,8 +303,6 @@ final class FormSubmission
         $s->stepToken = isset($row['step_token']) && $row['step_token'] !== null
             ? (string) $row['step_token']
             : null;
-        $s->params = is_string($row['params'] ?? null) ? (array) (json_decode($row['params'], true) ?? []) : [];
-        $s->createdAt = (string) $row['created_at'];
         return $s;
     }
 
@@ -428,18 +398,6 @@ final class FormSubmission
             'params'       => $params === [] ? null : json_encode($params, $encodeFlags),
         ]);
         return self::find($id) ?? throw new \RuntimeException('Failed to record form submission.');
-    }
-
-    public function markEmail(string $status, ?string $error = null, ?string $sentTo = null): void
-    {
-        App::instance()->db->update('form_submissions', [
-            'email_status' => $status,
-            'email_error'  => $error,
-            'sent_to'      => $sentTo,
-        ], ['id' => $this->id]);
-        $this->emailStatus = $status;
-        $this->emailError = $error;
-        $this->sentTo = $sentTo;
     }
 
     /**
@@ -899,18 +857,21 @@ final class FormSubmission
      * NÃO — fazia um DELETE cru e deixava o arquivo órfão em
      * storage/form-uploads/. Um caminho só, usado pelos três pontos (painel,
      * limpeza de spam, limpeza de incompletos), é o que impede a terceira
-     * cópia de nascer com o mesmo vazamento.
+     * cópia de nascer com o mesmo vazamento. O laço dos arquivos mora em
+     * `LeadFields::deleteUploadedFiles()`, o mesmo que a inscrição usa.
      *
      * Não-fatal por construção: `FormUploadService::delete()` nunca lança —
      * arquivo já ausente ou path corrompido simplesmente não faz nada.
      */
     public function deleteWithFiles(): void
     {
-        foreach ($this->data as $value) {
-            if (is_array($value) && !empty($value['_file']) && isset($value['path'])) {
-                FormUploadService::delete((string) $value['path']);
-            }
-        }
+        $this->deleteUploadedFiles();
         $this->delete();
+    }
+
+    /** `forms/<form>/submissions/<id>` — ver `Lead::adminPath()`. */
+    public function adminPath(): string
+    {
+        return 'forms/' . $this->formId . '/submissions/' . $this->id;
     }
 }

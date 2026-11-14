@@ -756,7 +756,9 @@ that hold all custom field values. To query inside JSON, use MySQL's
 ./bin/velk serve [port]                  Start built-in dev server (default 8080)
 ./bin/velk i18n:scan                     Scan theme+core for t() calls, register in the i18n catalog
 ./bin/velk i18n:scan-admin               Lint __() usage in core/Admin against lang/{en,pt,es}.php (CI gate)
-./bin/velk form:export <form-id>         A form's submissions as CSV on stdout
+./bin/velk form:export <form-id>         A form's submissions (registrations, on a registration form) as CSV on stdout
+./bin/velk cleanup:spam-submissions      Drop blocked (spam) submissions and registrations older than --days=30
+./bin/velk cleanup:registrations         Drop cancelled / never-confirmed registrations older than --days=30
 ./bin/velk csp:check                     What strict CSP would block in the theme, plus security.csp in site.json
 ```
 
@@ -769,7 +771,13 @@ only; `--cols=name,email,@meta,@params` picks the columns — field names from
 recipients) and `@params` (the UTM and click-ID columns); an unknown column is
 an error. `--from=YYYY-MM-DD` and
 `--to=YYYY-MM-DD` bound the period, `--sep=,` switches to commas, `--no-bom`
-drops the BOM. Errors go to stderr, so stdout is only ever the file —
+drops the BOM. For a form with [`registration`](#registrations) the rows are
+its registrations (it writes nothing to `form_submissions`): only confirmed
+ones by default, with the three status columns (`@registration`) in the
+default set; `--pending` includes the pending ones, and cancelled or blocked
+ones never come (`cleanup:registrations --days=30`, also above, is the
+retention command for the same data). Errors go to
+stderr, so stdout is only ever the file —
 `./bin/velk form:export contact > leads.csv` — and any exit but 0 means the
 file is incomplete: 1 for a bad flag, an unknown form, or a failure
 mid-export (a missing table, a lost connection, a write refused by a full
@@ -1900,7 +1908,9 @@ Two things to weigh before turning it on:
 
 - **Volume.** A form under attack writes thousands of rows a day. Schedule
   `php bin/velk cleanup:spam-submissions --days=30` (it only touches
-  `blocked_by IS NOT NULL`; approved leads are never deleted by age).
+  `blocked_by IS NOT NULL`, in `form_submissions` and — the spam of a
+  [registration](#registrations) form — in `registrations`; approved leads
+  are never deleted by age).
 - **Data protection.** You are retaining personal data belonging to people
   the system classified as bots, without their knowledge. Under LGPD/GDPR
   the retention window is the point, not a disk-space nicety. Per-form and
@@ -2009,6 +2019,8 @@ effects that already happened in the world.
 
 1. POST `/forms/{id}` validates CSRF, honeypot, Turnstile, and field rules.
 2. The submission is saved to `form_submissions` (DB column `data` is JSON).
+   A form with [`registration`](#registrations) takes its own path from here:
+   it saves a registration to `registrations` instead, and never writes here.
 3. The configured recipients (set in `/admin/forms/{id}`) receive an email
    with all submitted values formatted as a table.
 4. The user is redirected back to the referrer; theme reads the result via
@@ -2094,7 +2106,9 @@ function send_to_crm(string $formId, array $values, array $context): void
 `$values` is the validated submitted fields — of the current step only, on a
 form declaring [`steps`](#multi-step-forms), even on the final step that
 closes the lead; that section says where the merged lead goes instead.
-`$context` = `submission_id`,
+`$context` = `submission_id` (`null` on a form with
+[`registration`](#registrations), which writes no submission — the
+`registration` key carries the id there),
 `ip`, `user_agent`, `referer`, `params` (associative array, whitelist keys
 with a value only — see "Attribution" above; `[]` when none
 were captured), `created_at`, and then `step`, `total_steps`, `completed`
@@ -2109,19 +2123,630 @@ a handler that forwards `$values` as-is to an external API (CRM, Slack) should
 account for that shape. `path` is a private, internal reference; it is NOT a
 URL and resolves to nothing outside the app.
 
+### Registrations
+
+A form that declares `registration` collects **registrations** instead of
+submissions: one seat-holder per e-mail, with a limit of seats, an opening and
+closing date, an e-mail the person must confirm, and a link they keep to come
+back and cancel. It's for events, workshops, classes — anything where "the
+same e-mail twice", "more people than chairs" and "is this address really
+theirs?" matter. A plain form can't answer any of those.
+
+It is not a second form engine: fields, validation, honeypot, Turnstile,
+attribution, webhook, conversion event and the admin screen are the form's
+own. What changes is where the lead lives — **a registration form writes only
+to `registrations`, never to `form_submissions`**. The registration row holds
+what the person wrote, where they came from, and their place in the event
+with its status. A form without `registration` behaves byte for byte as
+before.
+
+#### Tables and shared code
+
+Four tables, and no link between a submission and a registration:
+
+| Table | What it holds |
+|---|---|
+| `form_submissions` | the leads of message forms (unchanged) |
+| `form_settings` | per-form configuration — conversion mapping and snippet; for both kinds of form |
+| `registrations` | the registrations: answers (`data`), tracking (`ip`, `user_agent`, `referer`, `params`), the team notification (`email_status`, `email_error`, `sent_to`), spam (`blocked_by`), and the registration's own state (`status`, `hold_until`, `confirmed_at`, `cancelled_at`, the token hash, the e-mail to the person in `person_email_at`/`person_email_status`/`person_email_error`) |
+| `registration_settings` | the operation of each registration form, keyed by `form_id`: seat limit, opening and closing dates, manual close/pause |
+
+The columns the two lead tables share have the **same name and meaning** in
+both (`form_id`, `blocked_by`, `data`, `ip`, `user_agent`, `referer`,
+`params`, `email_status`/`email_error`/`sent_to`, `created_at`). That is what
+lets the common part live in **code**, not in a table: the interface
+`Velk\Models\Lead` (`markEmail()`, `deleteWithFiles()`, `adminPath()`) and the
+trait `Velk\Models\LeadFields` (the shared properties, their hydration, the
+team-notification write and the removal of uploaded files), both implemented
+by `FormSubmission` and `Registration`. Whatever only needs "a lead" — the
+"a lead arrived" effects (`FormLeadEffects`: team e-mail, webhook, conversion
+event), the CSV, the team e-mail template, the panel card — takes a `Lead`;
+whatever needs to know which one asks `instanceof`.
+
+```json
+"forms": {
+  "workshop-dezembro": {
+    "label": "Workshop de dezembro",
+    "subject": "Nova inscrição: {{nome}}",
+    "success_message": "Quase lá! Confira seu e-mail para confirmar.",
+    "fields": [
+      { "name": "nome",  "type": "text",  "label": "Nome",   "required": true },
+      { "name": "email", "type": "email", "label": "E-mail", "required": true }
+    ],
+    "registration": {
+      "email_field": "email",
+      "page": "/workshop-dezembro",
+      "confirm": true,
+      "confirm_hours": 24,
+      "emails": "inscricao",
+      "webhook": "sync_inscricao"
+    }
+  }
+}
+```
+
+The presence of `registration` is the switch — there is no separate flag
+(same logic as `steps`).
+
+| Key | Required | Default | What it is |
+|---|---|---|---|
+| `email_field` | yes | — | The field that identifies the person. Must be `type: email` and `required: true`. At most 255 characters (the column): a longer address answers `validation_failed` with `max_length` (`max` 255) on that field. |
+| `page` | yes | — | Path of the theme page that shows the registration — where the e-mail link lands. Starts with `/`. Built with `url($page, <language of the registration>)`. |
+| `confirm` | no | `true` | `true`: the registration is born **pending** and only counts once the person confirms by the link. `false`: born **confirmed**. Boolean, unquoted. |
+| `confirm_hours` | no | `24` | How many hours a pending registration holds its seat. Integer ≥ 1. |
+| `emails` | no | `"registration"` | Folder of the e-mail templates under `theme/emails/`. **Lowercase** letters, digits, `_` and `-` only — anything else (an uppercase letter included) silently falls back to the default folder `registration` (`schema:validate` flags it). Several forms may share one folder. |
+| `webhook` | no | — | Function (or list) in `theme/functions.php` called on every status change. Same signature as the form's `webhook`. |
+
+`schema:validate` checks all of it: the field exists and is a required
+e-mail, `page` starts with `/`, the types above, the templates that are
+mandatory exist in the folder, and `registration` **together with `steps` is
+an error** (a stepped lead has no confirmed e-mail until its last step — the
+v1 refuses the combination). An unknown key inside `registration` is only a
+warning, to catch a typo without breaking a deploy. **In production a
+`registration` whose `email_field` or `page` is broken (or that comes with
+`steps`, or isn't an object) silently degrades to a plain form** (the engine
+refuses to guess a seat out of garbage, and logs once per request). An invalid
+`confirm`, `confirm_hours` or `emails` doesn't: it silently falls back to its
+default (`true`, `24`, `registration`). Either way, run `schema:validate` —
+don't rely on the site "just working".
+
+**Operation is not in `site.json`.** The seat limit and the registration
+period (manual open/closed, or automatic by start and end date with a
+temporary pause) are the client's decisions, change while the event is
+running, and live in the panel (see "Registrations in the panel" below).
+Until the client sets anything, registrations are open with no limit.
+
+#### The flow
+
+`POST /forms/{id}` as always — CSRF, honeypot, Turnstile and field validation
+come first and are unchanged. Then, for a form with `registration`:
+
+1. **Is it open?** Open means: past the opening date (if any), not past the
+   closing date (if any), not closed by hand, and a seat is free (if there's
+   a limit). If not, the response is an error with the reason —
+   `registration_not_open`, `registration_closed` or `registration_full` — and
+   **nothing is saved**. The response is the same for everyone, including
+   someone already registered (anything else would reveal who is). One quiet
+   exception: if the e-mail has a **confirmed** registration, the
+   `already.php` e-mail still goes out, so the person who lost their e-mail
+   can get the link back and cancel exactly when seats are contested. A
+   **pending** one that still **holds its seat** gets `confirm.php` again (new
+   link) — the seat is hers, and a valid hold always confirms; the hold is not
+   renewed (closing doesn't undo a hold, nor extend it). A pending one without
+   a hold gets nothing. The 5-minute resend window applies to both.
+2. **Is there an active registration (pending or confirmed) for this e-mail
+   in this form?** The e-mail is compared trimmed and lowercase —
+   `" Ana@X.dev "` and `ana@x.dev` are the same person; dots and `+` are kept
+   (different addresses).
+   - **No:** the registration is created — with the answers and the tracking
+     on the row itself, pending with `confirm: true`, confirmed with `false`.
+     Nothing is written to `form_submissions`. With confirmation, the
+     `confirm.php` e-mail goes out.
+   - **Yes, pending:** nothing new is saved. The `confirm.php` e-mail goes out
+     again with a **new link**, and the seat hold is renewed (if a seat is
+     free, or if the person still held one). What the person typed the first
+     time is **not** overwritten — whoever types someone else's e-mail doesn't
+     get to choose what that person receives.
+   - **Yes, confirmed:** nothing new is saved. The `already.php` e-mail ("you're
+     already registered") goes out with the link.
+3. **The response.** With `confirm: true` it is **always** `check_email`
+   (`status: success`, plus the form's `success_message` as `message`) for a
+   new e-mail, a pending one, a confirmed one — and for the honeypot's fake
+   success. No `event` is sent (the conversion fires on confirmation). That
+   sameness is the point: a response that differed would turn the form into
+   an "is this e-mail registered?" oracle. With **`confirm: false` the screen
+   does reveal**: a new registration answers `registration_confirmed` (with the `event`, the
+   same code the page shows after confirming),
+   an already-registered e-mail answers the error `already_registered`. It's
+   the price of turning confirmation off; choose it knowingly.
+
+**Resend is rate limited.** At most one e-mail per registration every
+**5 minutes** (300 s); inside the window the submit answers as usual and
+sends nothing, and the previous link stays valid. And the form is limited
+**per IP**: 100 submits per 60 minutes, per IP and form. With confirmation
+every submit with a new e-mail makes the *site* send mail to an arbitrary
+address, so without a cap the form is a spam cannon with the client's domain
+as sender. The cap is loose on purpose: an event's audience often sits behind
+one IP (the venue's Wi-Fi, a company NAT, a carrier's CGNAT). Over the limit:
+error `rate_limited` with `params.minutes` (always the whole 60-minute
+window). Honeypot and Turnstile stay recommended.
+
+**Concurrency.** Checking the seat, checking the identity and creating the
+registration happen in one transaction that locks the form's row in
+`registration_settings` (created beforehand if missing): two submits for
+the last seat — one gets in, the other gets `registration_full`. Two submits
+of the same e-mail at once — the database's unique index holds, and the loser
+follows the "already exists" path. E-mails and webhooks leave only after the
+commit, never inside it.
+
+#### The link and the registration page
+
+```
+e-mail ──► GET /registration/{token}
+             │  valid: stores the token in the session (per form)
+             └► redirects to url(page, language of the registration)
+                  │  the theme calls registration('workshop-dezembro')
+                  │  and shows the status + the right button
+                  └► <form method="post" action="/registration">
+                       _csrf, form=workshop-dezembro, action=confirm|cancel
+                       └► the engine acts, stores a code and goes back
+```
+
+- **The URLs `GET /registration/{token}` and `POST /registration` are fixed
+  for good. Never change them, never add a language, a slug or the form id
+  to them.** The link is in people's mailboxes forever. That is why it is
+  short and independent of language, of the theme page and even of the form
+  id: only the token.
+- **The link only opens; a button confirms.** Corporate e-mail scanners open
+  links by themselves. If opening confirmed, a robot would confirm on behalf
+  of people who never asked — and with someone else's e-mail it could hold
+  seats. The button needs a person in a browser (and the CSRF token proves the
+  click came from your page).
+- **The token never stays in the theme page's URL.** The `GET` stores it in the
+  session and redirects, so it can't leak to analytics or through `Referer`.
+  The session keeps one token **per form**, so one browser can open links of
+  two events.
+- **Token format.** 64 lowercase hex characters (32 random bytes). Anything
+  else — short, uppercase, with a slash, unknown — is a **404** without
+  touching the database. The 404 is the **theme's** (`not_found_page`, the
+  same page as any missing URL, status 404) — whoever lands there clicked an
+  old link in an e-mail and needs the site around them. The database stores
+  only `sha256` of it, so a leaked dump is not access to anyone's
+  registration. Cancelled registrations still open (the theme shows
+  "cancelled"). If the form lost its `registration` (see "Coexistence"), the
+  link answers 404.
+- **The token rotates.** Since the engine never keeps the token in clear, any
+  time it has to send a link without having the token at hand (a resend by the
+  form; a resend, a confirm by hand or a cancel from the panel) it **generates
+  a new one**: the new link works, **the previous ones stop**. When the person
+  is on the page with the token in the session (just confirmed), the
+  `confirmed.php` and `cancelled.php` e-mails reuse that same token without
+  rotating. Consequence for themes: `registration()` returns `null` once the
+  link in this browser has been rotated — show "open the link in your latest
+  e-mail".
+- **Actions** on `POST /registration` (fields `_csrf`, `form`, `action`):
+  - `confirm`: pending → confirmed. A still-valid hold **always** confirms,
+    even if registrations filled up or closed meanwhile (the seat was already
+    hers — closing blocks new registrations, it doesn't undo a hold). Without
+    a hold (expired, or none) it confirms only if registrations are open and
+    there is a free seat.
+  - `cancel`: pending or confirmed → cancelled. Frees the seat **and** the
+    e-mail, at any time. There is no undo: to come back, the person submits the
+    form again.
+  - An `action` other than these is a theme bug and answers 404.
+- **The response.** A code goes into a flash read by `registration_status()`
+  and the browser is redirected back to the page (the `Referer`, only when it
+  is on the same host; otherwise the registration page). With
+  `Accept: application/json` the answer is JSON like the forms' (`200`, or
+  `422` for `status: error`) — the same `{ status, code, event? }` shape.
+  A lost session (another browser, cleared cookies) is
+  `registration_not_found`, never a 500 — the page should say "open the link
+  in your e-mail again".
+
+#### Theme helpers
+
+The form keeps using `form_url()`, `csrf_field()`, `form_honeypot()`,
+`form_captcha()` and `form_status()` — exactly as any form. Four helpers are new
+and belong to the registration page:
+
+```php
+registration_state('workshop-dezembro')
+// ['open' => true, 'code' => null, 'limit' => 120, 'taken' => 87,
+//  'remaining' => 33, 'opens_at' => null, 'closes_at' => '2026-12-01 23:59:00']
+// code: null | 'registration_not_open' | 'registration_closed' | 'registration_full'
+// limit and remaining: null when there is no limit
+// taken counts SEATS of confirmed + pending-with-a-valid-hold registrations
+
+registration('workshop-dezembro')
+// the registration opened by the link in THIS session, or null
+// ['id' => 412, 'status' => 'pending', 'holds_seat' => true,
+//  'email' => 'ana@x.dev', 'seats' => 1, 'values' => [...],
+//  'created_at' => '…', 'confirmed_at' => null, 'cancelled_at' => null]
+// status: 'pending' | 'confirmed' | 'cancelled'. Never the token.
+// holds_seat: does a pending one still hold its seat? (without it, confirming
+//             depends on a free seat)
+
+registration_url()      // the buttons' action: POST /registration
+registration_status()   // reads AND clears the last code of POST /registration
+                        // ['status' => 'success'|'info'|'error', 'code' => '…'] or null
+```
+
+The names and return shape are part of the contract; they don't change.
+Dates are strings in the site time zone (`APP_TIMEZONE`), format
+`Y-m-d H:i:s`. Codes are in `docs/messages.md`.
+
+A complete page template (the page at `/workshop-dezembro` — the same path as
+`registration.page`; `tema_texto()` is the message-code mapper from
+`docs/messages.md`):
+
+```php
+<?php
+$id     = 'workshop-dezembro';
+$state  = registration_state($id);
+$reg    = registration($id);          // set when they came from the e-mail link
+$status = form_status($id);           // the form's answer (check_email, errors…)
+$action = registration_status();      // the buttons' answer (read once)
+?>
+<h1>Workshop de dezembro</h1>
+
+<?php if ($state['limit'] !== null): ?>
+  <p><?= e((string) $state['remaining']) ?> de <?= e((string) $state['limit']) ?> vagas</p>
+<?php endif ?>
+
+<?php if ($action): ?>
+  <p class="msg msg--<?= e($action['status']) ?>"><?= e(tema_texto($action)) ?></p>
+<?php endif ?>
+
+<?php if ($reg): ?>
+  <?php // The person opened the e-mail link: show where their registration stands. ?>
+  <p><?= e($reg['email']) ?> — <?= e($reg['status']) ?></p>
+
+  <?php if ($reg['status'] !== 'cancelled'): ?>
+    <form method="post" action="<?= e(registration_url()) ?>">
+      <?= csrf_field() ?>
+      <input type="hidden" name="form" value="<?= e($id) ?>">
+      <?php if ($reg['status'] === 'pending'): ?>
+        <button name="action" value="confirm">Confirmar inscrição</button>
+      <?php endif ?>
+      <button name="action" value="cancel">Cancelar inscrição</button>
+    </form>
+  <?php endif ?>
+
+<?php else: ?>
+  <?php if ($status): ?>
+    <p class="msg msg--<?= e($status['status']) ?>"><?= e(tema_texto($status)) ?></p>
+  <?php endif ?>
+
+  <?php if ($state['open']): ?>
+    <form method="post" action="<?= e(form_url($id)) ?>">
+      <?= csrf_field() ?>
+      <?= form_honeypot() ?>
+      <input name="nome"  required>
+      <input name="email" type="email" required>
+      <button>Quero me inscrever</button>
+    </form>
+  <?php else: ?>
+    <?php // closed / full / not open yet — `code` says which ?>
+    <p><?= e(tema_texto(['code' => $state['code']])) ?></p>
+  <?php endif ?>
+<?php endif ?>
+```
+
+Two things to keep in mind when writing the page. First, **show the form only
+when `$state['open']`**, but still map `registration_*` codes in `form_status()`:
+the state can change between rendering and submitting. Second, a visitor with
+the link in the session sees the registration block **instead of** the form
+(as above) or **besides** it — both are fine; the engine only cares that the
+buttons post `form` and `action`.
+
+#### E-mails to the person
+
+Templates live in `theme/emails/<emails>/` (default folder `registration`):
+
+| File | When | Required |
+|---|---|---|
+| `confirm.php` | new pending registration; resend to a pending one (also when full or closed, if it still holds its seat) | with `confirm: true` |
+| `already.php` | a submit from someone already confirmed (also when full or closed) | with `confirm: true` |
+| `confirmed.php` | the registration was just confirmed — by the person, or by hand in the panel (or born confirmed, with `confirm: false`) | no — sent only if the file exists |
+| `cancelled.php` | cancelled by the person or from the panel | no — sent only if the file exists |
+
+With `confirm: false` **no** template is required (`schema:validate` doesn't
+ask for any); the ones that exist are used — `already.php` becomes optional
+and is sent to a confirmed e-mail that registers again.
+
+- **The subject is the template's `<title>`.** One file per e-mail, subject
+  and body together, translatable with the same `t()`. The engine takes the
+  `<title>` out, strips tags, decodes entities and collapses spaces to make a
+  plain-text subject. No `<title>` (or an empty one): the subject is the form's
+  `label`.
+- **Variables:** `$link` (absolute URL of the registration link —
+  `/registration/{token}`, never with a language prefix: the language goes in
+  the redirect to the page), `$registration` (the same array as the
+  `registration()` helper), `$values` (what the person submitted), `$form`
+  (the form's `site.json` block, including `label`), `$site` (the site name).
+- **Language:** rendered in the language the person registered in (stored on
+  the registration), then the request's language is restored.
+- **Failure to send** is recorded on the registration (`person_email_status`,
+  `person_email_error` — `email_status`/`email_error` are the team
+  notification, as on a submission), shown in the panel with a **Resend**
+  action, and logged. The
+  visitor's screen doesn't change. **A required template missing in
+  production** is the same: the registration is created, the e-mail is a
+  failure in the panel and the error goes to the log (`schema:validate` would
+  have warned you).
+- E-mails to the person **don't go out** from "mark as spam" or "delete" in
+  the panel (a bot or a deleted registration shouldn't get mail). "Confirm by
+  hand" does send `confirmed.php` and cancelling from the panel does send
+  `cancelled.php` (each only if the file exists, with a new link) — the person
+  needs to know where they stand, and that e-mail carries the link to cancel.
+
+A minimal `confirm.php`:
+
+```php
+<?php /** @var string $link @var array $values @var string $site */ ?>
+<title><?= e(t('Confirme sua inscrição')) ?></title>
+<p><?= e(t('Olá')) ?>, <?= e($values['nome'] ?? '') ?>.</p>
+<p><a href="<?= e($link) ?>"><?= e(t('Confirmar minha inscrição')) ?></a></p>
+```
+
+#### Effects: what fires, and when
+
+The rule: **the "a lead arrived" effects leave when the registration becomes
+confirmed**, not when the form is sent. With `confirm: false` the two happen
+at the same instant and nothing changes from a plain form.
+
+| Effect | `confirm: true` | `confirm: false` |
+|---|---|---|
+| Registration saved in `registrations` (nothing in `form_submissions`) | on submit (only for a new e-mail) | on submit (only for a new one) |
+| E-mail to the team (the panel's recipients) | when the **person** confirms | on submit |
+| The form's `webhook` | when the **person** confirms | on submit |
+| `velk_form_success` (conversion) | when the **person** confirms, on the theme page | on submit |
+| `registration.webhook` | on every status change | on every status change |
+| E-mail to the person | see the table above | `confirmed.php`, if the file exists |
+
+**Why the conversion is on confirmation**, not on submit: (1) the `event` in a
+submit response would appear only for a new e-mail, and the screen would reveal
+who is already registered — which is exactly what confirmation exists to hide;
+(2) only real registrations count. The cost: someone who confirms on another
+device (opened the e-mail on the phone) loses browser-side attribution. The
+**first-touch** attribution stays recorded on the registration (`params`,
+click ids) and travels in the event and in the webhooks — which is the path
+for offline-conversion import.
+
+The conversion event has the same shape as a message form's (`form_id`,
+`submission_id`, `params` of the registration, `user_data` from the panel
+mapping), with two differences that only exist on a registration form:
+**`submission_id` is `null`** (there is no submission) and **`registration_id`**
+follows it. A message form's event keeps exactly its four keys. On
+`POST /registration` in redirect mode it goes into the queue and fires in the
+theme page's `tracking_head()`; in AJAX it comes in the body, with the same
+`_event=queue` option as the forms.
+
+**Panel actions are not a conversion** (there is no browser of the person).
+"Confirm by hand" fires the form's `webhook` and `registration.webhook` and
+sends the person `confirmed.php` (if the file exists), but not the team e-mail
+(the team did it). Cancelling from the panel fires `registration.webhook` and
+sends `cancelled.php`. Cancelling by the person
+does **not** fire the form's `webhook` (that one is "a lead arrived").
+
+The form's own `webhook` also receives the same `registration` key in its
+`$context` when it fires through a registration (see below), with
+`submission_id` `null` — one function can serve both.
+
+**`registration.webhook`** has the same signature as a form's `webhook`, so a
+function can serve both:
+
+```php
+function sync_inscricao(string $formId, array $values, array $context): void
+```
+
+- `$values`: the answers stored on the registration when it was created (not
+  of the request in progress — a resend never rewrites them).
+- `$context`: the usual keys (`submission_id` — **always `null`** here, there
+  is no submission —, `ip`, `user_agent`, `referer`, `params`, `created_at`
+  of the registration, `step`, `total_steps`, `completed`, `data` — here `1`,
+  `1`, `true`, the same array as `$values`) **plus `registration`**:
+  `id`, `status`, `previous_status` (`null` on creation), `email`, `seats`,
+  `created_at`, `confirmed_at`, `cancelled_at`, `cancelled_by`
+  (`self` | `admin`), `member_id`, `by` (`visitor` | `admin`). **Never the
+  token.**
+- Called on creation (pending or confirmed), on confirmation and on
+  cancellation — including the silent cancellations of "mark as spam" and
+  "delete" in the panel. A missing function or one that throws is logged and
+  **never** breaks the flow, like the form's `webhook`. The cleanup command
+  calls no webhook (see below).
+
+#### Registrations in the panel
+
+On `/admin/forms/{id}`, only for forms with `registration`:
+
+- **Operation group ("Registrations")**, collapsed like Conversion and Export,
+  with the current state (open, full, closed, not open yet) as a badge in its
+  title and "87 confirmed · 5 pending · 28 seats left" inside. Two questions:
+  - **Seats** — a **Limited seats** checkbox; ticked, it reveals the number
+    (a whole number from 1 up). Unticked = no limit. Lowering the limit below
+    what is taken cancels no one, it only closes to new people.
+  - **Registration period** — **manual control** (one checkbox,
+    **Registrations open**) or **automatic control** (start and/or end, as
+    `datetime-local` inputs in the site time zone, plus a **temporary pause**
+    that keeps registrations closed while ticked, even inside the period).
+    The end stays open until the **end of that minute** (open at `23:59:30`,
+    closed at `00:00:00`). Automatic needs at least one date, and the start
+    must be before the end.
+
+  The mode is not a column: automatic means having a date
+  (`RegistrationSettings::isScheduled()`), and saving in manual clears the
+  dates. `closed` is the unticked "Registrations open" in manual and the
+  pause in automatic — for `state()` both are the same "closed". Show/hide
+  uses the same `data-show-if` as conditional content fields.
+- **List.** The cards are the registrations themselves (rows of
+  `registrations`; the screen doesn't read `form_submissions` at all), each
+  with its status (pending, confirmed, cancelled) and, for pending ones,
+  whether the hold expired or there's no seat held. Filter
+  `?registration=active|confirmed|pending|cancelled|all`; the default
+  (`active`) is **confirmed and pending**, and an unknown value falls back to
+  it. The query parameter is `registration=` (internally it is the `status`
+  key of `Registration::filterWhere()`). Date filters and pagination are the
+  same as a message form's.
+- **Per-registration actions** (all POST, on
+  `/admin/forms/{id}/registrations/{rid}/…`):
+  - **Cancel** (`cancel`) — like the person's cancel, with `cancelled_by = admin`.
+  - **Resend e-mail** (`resend`) — `confirm.php` for a pending one,
+    `already.php` for a confirmed one. Rotates the token. For a pending one it
+    renews the hold if there's a seat; without a seat the e-mail still goes
+    out and confirming will depend on a seat being free. The button shows only
+    when there is a template to send: with `confirm: false` the templates are
+    optional, so a confirmed registration without `already.php` (or a pending
+    one without `confirm.php`) has no button.
+  - **Confirm by hand** (`confirm`, pending) — goes through the same seat and
+    opening check, under the same lock: "a seat too many" is impossible from
+    the panel too. A valid hold always confirms. Refused, the panel says why
+    ("no seats left: raise the limit" / "registrations are closed"). **To put
+    someone over the limit, raise the limit.** Confirmed, the person gets
+    `confirmed.php` (if the file exists) with a new link.
+  - **Delete** (`delete`) — deletes the registration and its uploaded files.
+    If it was active it counts as a panel cancellation first
+    (`registration.webhook` with `cancelled`, no e-mail to the person).
+  - **Mark as spam** (`spam`, only with `keep_spam` on, as on a message form)
+    — acts on the registration itself: an active one is cancelled first
+    (`cancelled_by = admin`, `registration.webhook` with `cancelled`, no
+    e-mail to the person, the seat and the e-mail are released), its token
+    rotates (the link already in the person's mailbox stops opening), and
+    then it is blocked (`blocked_by = 'manual'`).
+  - **Not spam** (`not-spam`, in the spam list) — see below.
+  - A `file` field downloads from
+    `GET /admin/forms/{id}/registrations/{rid}/file/{field}`.
+
+  The `submissions/{sid}` routes answer 404 on a form with `registration`,
+  and the `registrations/{rid}` routes answer 404 on a form without it — each
+  kind of lead has its own routes, and `Lead::adminPath()` gives each card its
+  base URL.
+- **Spam.** With `keep_spam`, what the honeypot or Turnstile rejected on a
+  registration form is stored as a **blocked registration** (`blocked_by`
+  `honeypot`/`turnstile`) with the answers as they came, the tracking, and the
+  e-mail as typed (or empty): pending, `active` NULL and no hold, so it holds
+  no seat, no identity, and never counts — no e-mail, webhook or conversion,
+  and its token is never sent. Every status query, count, list, export and
+  age cleanup filters `blocked_by IS NULL`; the **Spam** link
+  (`?spam=1`) lists the blocked ones and counts them, as on a message form.
+  **Not spam** brings one back as a **pending registration with no seat
+  held** (`hold_until` NULL: it doesn't take a seat behind anyone's back), with
+  the identity recomputed from the e-mail field of its answers, and sends
+  nothing — like any "not spam", recovering fires nothing. The team then uses
+  *Resend e-mail* (the first link) or *Confirm by hand*. **It can also leave
+  the registration in spam**: when the e-mail in its answers isn't a valid
+  address, or the person already has an active registration on this form,
+  the row stays blocked and the panel's message says which of the two it
+  was.
+- **CSV.** The same export as a message form's (`GET /admin/forms/{id}/export`,
+  `./bin/velk form:export <id>`), read from `registrations` with
+  `Registration::exportRows()`. It adds three columns —
+  `registration_status`, `registration_confirmed_at`,
+  `registration_cancelled_at`, read from the registration itself — which are
+  part of the **default** column set (a list of registrants without the
+  status doesn't say who confirmed) and have their own group key
+  `@registration` in `cols[]`/`--cols`; `@meta` and `@params` are the
+  registration's own tracking. **By default only confirmed registrations are
+  exported**; `pending=1` in the URL (a checkbox in the panel block) or
+  `--pending` on the command includes the pending ones. Cancelled and blocked
+  ones are never exported (they left the list of registrants, or never were
+  on it) — `Registration::exportQuery()` enforces it, whoever calls.
+- **Counts** in the forms list and in the sidebar: for a form with
+  `registration` they count **confirmed registrations**.
+
+#### Cleanup and LGPD
+
+```
+./bin/velk cleanup:registrations --days=30
+./bin/velk cleanup:spam-submissions --days=30
+```
+
+`cleanup:registrations` (`Registration::cleanup()`) deletes registrations
+**cancelled** more than N days ago and **pending** ones untouched for more
+than N days (`updated_at`, so a registration recovered from spam or re-sent
+its link starts counting again) that hold no live seat (N ≥ 1, default 30),
+with their uploaded files.
+**Confirmed registrations are never deleted by age** — they are the record of
+the event — and **blocked ones are not its business** (spam has its own
+retention, below). It calls no webhook: it is data retention, not a status
+change (cancellations were already announced). It covers every form at once,
+including forms that no longer declare `registration`.
+
+`cleanup:spam-submissions` deletes, with the same `--days`, the blocked
+submissions **and** the blocked registrations (`Registration::cleanupBlocked()`:
+`blocked_by IS NOT NULL` and blocked more than N days ago — counted from
+`updated_at`, so a registration marked as spam by mistake gets the full N days
+to be undone —, whatever the status, with their files), and prints one line for each:
+
+```
+Removed 3 blocked submissions older than 30 days.
+Removed 1 blocked registration older than 30 days.
+```
+
+Like every `cleanup:*`, nothing runs by itself — the site schedules them
+(`0 3 * * * cd /var/www/<project> && php bin/velk cleanup:registrations`).
+
+With confirmation turned on, the site **keeps for some time the data of people
+who never confirmed** (the address of a stranger who typed someone else's
+e-mail, for instance). `cleanup:registrations` is the deadline — say so in the
+site's privacy policy and schedule it.
+
+#### Coexistence with the rest
+
+- **A form without `registration`:** nothing changes.
+- **Turning `registration` on in a form that already has submissions:** the old
+  submissions **do not become registrations** (no data migration, no
+  conversion command). They stay in `form_submissions`, out of the panel's
+  sight while the form is a registration form (its screen lists
+  registrations only); counts and seats start from zero. Recommendation:
+  **a new form per event** — or export and delete the old submissions first.
+- **Removing `registration` from the form, or deleting/renaming the form:** the
+  registrations stay in `registrations`; the form goes back to being a plain
+  form and its screen lists `form_submissions` again, so the registrations are
+  no longer reachable from the panel (their routes answer 404) and
+  `GET /registration/{token}` answers 404. The two cleanup commands still
+  cover them. (Renaming a form id already orphans its submissions; with
+  registrations it's the same.)
+- **Changing `email_field` or `confirm` with registrations in place:** the
+  existing ones don't change (the stored identity still counts; pending ones can
+  still confirm by their link). It applies to new ones.
+- **`steps`:** forbidden together with `registration` (`schema:validate` error).
+- **Honeypot:** the same fake success as the real one (`check_email` with
+  confirmation, `registration_confirmed` without). **Turnstile:** an honest
+  refusal, as on any form. Without `keep_spam` nothing is stored, anywhere;
+  with it, a blocked registration (see "Spam" above).
+- **Members:** if a member is signed in at submit time their `member_id` is
+  stored; **no v1 rule uses it** — the identity is still the e-mail, so the same
+  person doesn't get two registrations for being or not being signed in.
+- **Languages:** the registration stores the language of the page the form
+  was on — the language prefix of the `Referer` (same host only), when it is an
+  enabled language; anything else (no prefix, unknown, disabled, another host,
+  a `?lang=` preview) is the default language. The e-mails and the page URL use
+  it.
+
 ### Admin
 
-`/admin/forms` lists all forms with submission counts. `/admin/forms/{id}`
+`/admin/forms` lists the message forms with submission counts, and
+`/admin/forms?type=registrations` the forms with `registration` (count =
+confirmed registrations). The sidebar mirrors the split: a **Forms** group and a
+**Registrations** group, each with its total and its forms; a site with only
+one kind shows only that group, and `/admin/forms` opens on whichever kind
+exists (`FormController::indexType()`). `/admin/forms/{id}`
 manages recipients (add/remove inline) and shows every submission with full
-data, IP, timestamp, and email status. Tracking parameters (when captured)
+data, IP, timestamp, and email status — on a form with `registration`, every
+registration instead (rows of `registrations`, same card; see
+"Registrations in the panel"). Tracking parameters (when captured)
 are shown in the same expanded detail, in one section — no filter, see
 "Attribution" above. A `file`
 field's value renders as a download link (name + human-readable size) —
-`GET /admin/forms/{id}/submissions/{sid}/file/{field}`, authenticated, 404
-on anything that doesn't resolve exactly to that submission's stored file.
-Deleting a submission also deletes its uploaded file(s) from disk.
+`GET /admin/forms/{id}/submissions/{sid}/file/{field}` (on a registration
+form, `GET /admin/forms/{id}/registrations/{rid}/file/{field}`),
+authenticated, 404 on anything that doesn't resolve exactly to that lead's
+stored file. Deleting a submission or a registration also deletes its
+uploaded file(s) from disk.
 
-An **Export** block downloads the approved, completed submissions as CSV —
+An **Export** block downloads the approved, completed submissions as CSV (on
+a registration form, the registrations — see "Registrations in the panel") —
 `GET /admin/forms/{id}/export`, authenticated, the same file as
 `./bin/velk form:export` (see "CLI commands"). The query string is the whole
 choice, so the URL is a reusable saved export, and it survives a login
@@ -2511,6 +3136,11 @@ window.velkFormSuccess = {
 window.dataLayer = window.dataLayer || [];
 window.dataLayer.push(Object.assign({ event: "velk_form_success" }, window.velkFormSuccess));
 ```
+
+On a form with [`registration`](#registrations) the event fires on
+confirmation, `submission_id` is `null` (a registration form writes no
+submission) and one more key follows it, `registration_id`. That key exists
+**only** there: a message form's payload is exactly the four keys above.
 
 `velk_signup_success` has the same shape with `member_id` and `type` in place
 of `form_id`/`submission_id`, under `window.velkSignupSuccess` — the variable

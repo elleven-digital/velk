@@ -3,6 +3,116 @@
 All notable changes to Velk are documented in this file. Format loosely
 follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## Unreleased
+
+> **One database migration** (two new tables, `registrations` and
+> `registration_settings`; applied on the first web request, or by
+> `./bin/velk migrate`). **Nothing to change in `site.json` or the theme** for
+> a site that doesn't use it: a form without `registration` behaves exactly
+> as before.
+
+### Added
+
+- **Registrations: a form that gives out seats.** Add a `registration` block
+  to a form in `site.json` (`email_field`, `page`, and optionally `confirm`,
+  `confirm_hours`, `emails`, `webhook`) and the form collects registrations
+  instead of submissions: **one per e-mail** (`Ana@X.dev ` and `ana@x.dev` are
+  the same person), with an optional **seat limit** and a **registration
+  period** — manual (open/closed) or automatic (start and end dates, with a
+  temporary pause) — all set by the client in the form's screen in the panel,
+  not in `site.json`. Two people fighting for the last seat can't both get
+  in. Fields, validation, honeypot, Turnstile, attribution and the panel are
+  the form's own.
+- **Registrations have their own tables.** A registration form writes only to
+  `registrations` — the answers, where the person came from, and their place
+  in the event with its status — and never to `form_submissions`;
+  `registration_settings` holds each form's seats and period. Message forms
+  keep `form_submissions` and `form_settings` exactly as they were. What the
+  two kinds of lead share lives in code (`Lead`, `LeadFields`), not in a
+  table.
+- **E-mail confirmation, on by default.** The registration is born pending and
+  only counts once the person opens the link in their e-mail and presses
+  **Confirm** — the link alone never confirms, so e-mail scanners can't
+  register people. Until then it holds its seat for `confirm_hours` (24 by
+  default). The answer to the submit is the same for a new e-mail, a pending
+  one, a confirmed one and a bot (`check_email`), so the form can't be used to
+  find out who is registered. With `"confirm": false` the registration is born
+  confirmed and the screen does say `already_registered`. Since every new
+  e-mail makes the site send mail, the form is capped at **100 submits per
+  hour per IP** (and per form) — loose enough for an audience behind one
+  venue Wi-Fi, tight enough to stop a mail cannon (`rate_limited`).
+- **A page in the theme for the link.** The e-mail link
+  (`/registration/{token}`, fixed for good, with the token in the session
+  rather than in the page URL) lands on `registration.page`, where the theme
+  uses `registration($formId)` to show the status and two buttons posting to
+  `registration_url()` — **Confirm** and **Cancel**. Cancelling frees the seat
+  and the e-mail. New helpers: `registration_state($formId)` (open?, seats
+  taken and left, dates), `registration($formId)`, `registration_url()` and
+  `registration_status()`. A link that no longer opens (old, rotated, cut by
+  the mail client) lands on the theme's 404 page (`not_found_page`).
+- **Ten new message codes** (`check_email`,
+  `already_registered`, `registration_not_open`, `registration_closed`,
+  `registration_full`, `registration_confirmed`, `registration_cancelled`,
+  `already_confirmed`, `already_cancelled`, `registration_not_found`) — the
+  theme writes the words, as with every code. See `docs/messages.md`.
+- **E-mails to the person, written in the theme.** `confirm.php` and
+  `already.php` (required with confirmation), `confirmed.php` and
+  `cancelled.php` (optional) in `theme/emails/<folder>/`. The subject is the
+  template's `<title>`; the e-mail is rendered in the language the person
+  registered in (the language of the page the form was on). A send that fails
+  shows in the panel with a **Resend** action.
+- **Conversion and webhook on confirmation.** With confirmation on, the team
+  e-mail, the form's `webhook` and the `velk_form_success` conversion leave when
+  the person confirms, not on submit — so only real registrations count. On a
+  registration form the webhook's `$context['submission_id']` and the
+  conversion's `submission_id` are `null` (there is no submission), and the
+  conversion gains `registration_id`; a message form's payloads don't change.
+  A new `registration.webhook` fires on every status change (created,
+  confirmed, cancelled) with a `registration` key in `$context`, never the
+  token.
+- **The panel, for forms with registrations.** A collapsed **Registrations**
+  group (limited seats, manual or automatic period with a temporary pause, the
+  state badge, and "87 confirmed · 5 pending · 28 seats left"); the list shows
+  the registrations themselves with a status badge, filtered by status
+  (`?registration=active|confirmed|pending|cancelled|all`, confirmed and
+  pending by default); and the actions **Cancel**, **Resend e-mail**,
+  **Confirm by hand** (which also respects the seat limit — raise the limit
+  to go over it — and sends the person `confirmed.php` when the theme has
+  it), **Delete** and **Mark as spam**, which cancel an active registration
+  first and free its seat. The CSV of a registration form lists its
+  registrations with `registration_status`, `registration_confirmed_at` and
+  `registration_cancelled_at`; by default only confirmed ones (`pending=1` or
+  `form:export --pending` adds the pending ones), never cancelled or spam.
+- **Spam on a registration form.** With `keep_spam`, what the honeypot or
+  Turnstile rejected is kept as a blocked registration — it holds no seat and
+  counts nowhere. **Not spam** brings it back as a pending registration with
+  no seat held; if its e-mail is invalid or the person is already registered,
+  it stays in spam and the panel says why.
+- **`./bin/velk cleanup:registrations --days=30`** deletes cancelled and
+  never-confirmed registrations idle for more than N days (and holding no
+  seat), with their files.
+  Confirmed ones stay. Schedule it: with confirmation on, the site holds data
+  of people who never confirmed, and this is the deadline (LGPD).
+- **`schema:validate` knows `registration`**: the e-mail field must exist and
+  be a required `email`, `page` must start with `/`, the mandatory e-mail
+  templates must exist, and `registration` together with `steps` is an error.
+  An unknown key inside `registration` is a warning.
+
+### Changed
+
+- **`cleanup:spam-submissions` also deletes blocked registrations** older
+  than `--days`, with their files, and prints a second line with how many.
+
+### Notes
+
+- **One form per event.** Turning `registration` on in a form that already
+  has submissions doesn't turn them into registrations — the panel of a
+  registration form lists registrations only, and seats count from zero. A
+  new form per event is the clean way.
+- A form can't have `registration` and `steps` at the same time (v1).
+- Removing `registration` from a form keeps its registrations in the database
+  (the cleanup commands still cover them); their links answer 404.
+
 ## v3.10.1 - 2026-10-30
 
 > **No database migration, and nothing to change in `site.json` or the

@@ -155,7 +155,7 @@ if (!function_exists('fslv_arg_at')) {
 test('guarda: o e-mail do envio final recebe o LEAD inteiro, não a última etapa', function () {
     check_same(
         '$leadValues',
-        fslv_last_arg('$this->dispatchEmail('),
+        fslv_last_arg('FormLeadEffects::notifyTeam('),
         'com $values o dono do site recebe um aviso de lead novo com um campo só'
     );
 });
@@ -166,7 +166,9 @@ test('guarda: o user_data da conversão recebe o LEAD inteiro', function () {
     // nas três de uma vez.
     check_same(
         '$leadValues',
-        fslv_last_arg('ClientEvents::buildUserData('),
+        // O buildUserData() mora dentro de FormLeadEffects::conversionEvent();
+        // a regra que importa é o que o controller PASSA a ele.
+        fslv_arg_at('FormLeadEffects::conversionEvent(', 2, 4),
         'com $values o e-mail da etapa 1 some do user_data e o enhanced conversions para de casar'
     );
 });
@@ -177,7 +179,7 @@ test('guarda: o webhook continua recebendo SÓ a etapa — é o contrato dele', 
     // `$totalSteps`) — ver o docblock no topo do arquivo.
     check_same(
         '$values',
-        fslv_arg_at('$this->dispatchWebhook(', 3, 6),
+        fslv_arg_at('FormLeadEffects::dispatchWebhook(', 3, 6),
         'o webhook declara "os campos que chegaram agora"; o lead acumulado vai pelo $context'
     );
 });

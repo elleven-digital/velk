@@ -69,8 +69,9 @@ $commands = [
         echo "  serve [port]                         Start built-in PHP server\n";
         echo "  cleanup:login-attempts               Drop login_attempts older than --days=30\n";
         echo "  cleanup:rate-limit-hits              Drop rate_limit_hits older than --days=30\n";
-        echo "  cleanup:spam-submissions             Drop antispam-blocked form submissions older than --days=30\n";
+        echo "  cleanup:spam-submissions             Drop blocked (spam) form submissions and registrations older than --days=30\n";
         echo "  cleanup:incomplete-submissions       Drop unfinished multi-step submissions older than --days=30\n";
+        echo "  cleanup:registrations                Drop cancelled and never-confirmed registrations older than --days=30\n";
         echo "  i18n:scan                            Scan theme + core for t() calls, register source strings\n";
         echo "  i18n:scan-admin                      Lint __() usage in core/Admin (+ FieldRenderer, EmailOtpService) against lang/{en,pt,es}.php (CI gate)\n";
         echo "  csp:check                            What strict CSP would block in the theme, plus security.csp in site.json\n";
@@ -94,12 +95,13 @@ $commands = [
         echo "  --dry-run                            Validate without saving (create/update only)\n";
         echo "  --json-stdin                         Read --json payload from stdin (avoids quoting hell)\n";
         echo "\nForms:\n";
-        echo "  form:export <form-id>                Approved, completed submissions as CSV on stdout\n";
-        echo "    --cols=<a,b,@meta,@params>         Columns (default: the form's fields). @meta/@params = the groups\n";
+        echo "  form:export <form-id>                Approved, completed submissions (registrations, on a registration form) as CSV on stdout\n";
+        echo "    --cols=<a,b,@meta,@params>         Columns (default: the form's fields). @meta/@params/@registration = the groups\n";
         echo "    --from=<YYYY-MM-DD>                First day (default: all dates)\n";
         echo "    --to=<YYYY-MM-DD>                  Last day (default: all dates)\n";
         echo "    --sep=<;|,>                        Separator (default: ;)\n";
         echo "    --no-bom                           Omit the UTF-8 BOM (Excel needs it for accents)\n";
+        echo "    --pending                          Registration form: include pending registrations (default: confirmed only)\n";
         echo "\n";
     },
 
@@ -515,6 +517,8 @@ $commands = [
             }
         }
 
+        // Avisos das inscrições; $warnings só nasce mais abaixo.
+        $regWarnings = [];
         foreach (($site['forms'] ?? []) as $form => $def) {
             if (!isset($def['fields']) || !is_array($def['fields']) || $def['fields'] === []) {
                 $issues[] = "Form \"{$form}\" is missing a non-empty 'fields' array.";
@@ -597,6 +601,91 @@ $commands = [
                 // Sem etapa não há o que disparar por etapa. Mesmo raciocínio
                 // do `repeat_purchase` sem `sellable`.
                 $issues[] = "Form \"{$form}\": 'step_webhook' has no effect without 'steps'.";
+            }
+            // Inscrições. Em runtime um `registration` malformado degrada
+            // para formulário comum sem dizer nada (Config::formRegistration),
+            // então aqui é o único lugar onde o erro vira legível.
+            if (array_key_exists('registration', $def)) {
+                $reg = $def['registration'];
+                if (!is_array($reg) || ($reg !== [] && array_is_list($reg))) {
+                    $issues[] = "Form \"{$form}\": 'registration' must be an object.";
+                } else {
+                    $fieldDefs = [];
+                    foreach ((array) ($def['fields'] ?? []) as $f) {
+                        if (is_array($f) && isset($f['name'])) { $fieldDefs[(string) $f['name']] = $f; }
+                    }
+                    $available = $names === [] ? '' : ' Available: ' . implode(', ', $names) . '.';
+                    $ef = $reg['email_field'] ?? null;
+                    if (!is_string($ef) || $ef === '') {
+                        $issues[] = "Form \"{$form}\": registration 'email_field' is required (the name of a required email field)." . $available;
+                    } elseif (!isset($fieldDefs[$ef])) {
+                        $issues[] = "Form \"{$form}\": registration 'email_field' points to \"{$ef}\", which is not a field of this form." . $available;
+                    } elseif (($fieldDefs[$ef]['type'] ?? null) !== 'email') {
+                        $issues[] = "Form \"{$form}\": registration 'email_field' \"{$ef}\" must be a field of type \"email\".";
+                    } elseif (empty($fieldDefs[$ef]['required'])) {
+                        $issues[] = "Form \"{$form}\": registration 'email_field' \"{$ef}\" must be required (\"required\": true).";
+                    }
+
+                    $page = $reg['page'] ?? null;
+                    if (!is_string($page) || !str_starts_with($page, '/')) {
+                        $issues[] = "Form \"{$form}\": registration 'page' must start with \"/\" (the theme page that shows the registration).";
+                    }
+
+                    $confirm = true;
+                    if (array_key_exists('confirm', $reg)) {
+                        if (!is_bool($reg['confirm'])) {
+                            $issues[] = "Form \"{$form}\": registration 'confirm' must be a boolean (true/false, unquoted).";
+                        } else {
+                            $confirm = $reg['confirm'];
+                        }
+                    }
+                    if (array_key_exists('confirm_hours', $reg) && (!is_int($reg['confirm_hours']) || $reg['confirm_hours'] < 1)) {
+                        $issues[] = "Form \"{$form}\": registration 'confirm_hours' must be an integer ≥ 1.";
+                    }
+
+                    $folder = 'registration';
+                    $folderOk = true;
+                    if (array_key_exists('emails', $reg)) {
+                        if (!is_string($reg['emails']) || preg_match('/^[a-z0-9_-]+$/', $reg['emails']) !== 1) {
+                            $issues[] = "Form \"{$form}\": registration 'emails' must match [a-z0-9_-]+ (a folder inside theme/emails/).";
+                            $folderOk = false;
+                        } else {
+                            $folder = $reg['emails'];
+                        }
+                    }
+                    // Modelo faltando só estouraria na hora de mandar o
+                    // e-mail à pessoa; sem confirmação (confirm: false) nenhum
+                    // modelo é obrigatório — os que existirem são usados.
+                    if ($folderOk) {
+                        $required = $confirm ? ['confirm', 'already'] : [];
+                        foreach ($required as $tpl) {
+                            if (!is_file($rootPath . "/theme/emails/{$folder}/{$tpl}.php")) {
+                                $issues[] = "Form \"{$form}\": registration email template is missing: theme/emails/{$folder}/{$tpl}.php.";
+                            }
+                        }
+                    }
+
+                    if (array_key_exists('webhook', $reg)) {
+                        $w = $reg['webhook'];
+                        $okString = is_string($w) && $w !== '';
+                        $okList = is_array($w) && array_is_list($w) && $w !== []
+                            && array_reduce($w, fn($ok, $item) => $ok && is_string($item) && $item !== '', true);
+                        if (!$okString && !$okList) {
+                            $issues[] = "Form \"{$form}\": registration 'webhook' must be a function name or a list of them.";
+                        }
+                    }
+
+                    if (!empty($def['steps'])) {
+                        $issues[] = "Form \"{$form}\": 'registration' cannot be combined with 'steps'.";
+                    }
+
+                    $known = ['email_field', 'page', 'confirm', 'confirm_hours', 'emails', 'webhook'];
+                    foreach (array_keys($reg) as $k) {
+                        if (!in_array($k, $known, true)) {
+                            $regWarnings[] = "Form \"{$form}\": unknown key \"{$k}\" inside 'registration' (known: " . implode(', ', $known) . ').';
+                        }
+                    }
+                }
             }
         }
         // Categorias de consentimento. O bloco é opcional; declarado, precisa
@@ -689,7 +778,7 @@ $commands = [
         // (page.php, single.php, taxonomy.php): aquele endereço dá 404. É
         // aviso, não erro — o site.json está certo e o resto do site
         // funciona; quem roda a validação num deploy não é barrado por isso.
-        $warnings = Velk\ThemeTemplates::missing($app->config);
+        $warnings = array_merge(Velk\ThemeTemplates::missing($app->config), $regWarnings);
 
         foreach (($site['options'] ?? []) as $opt => $def) {
             if (!isset($def['fields']) || !is_array($def['fields'])) {
@@ -1149,7 +1238,8 @@ $commands = [
     },
 
     /*
-     * Drop blocked (spam) form submissions older than --days (default 30).
+     * Drop blocked (spam) form submissions and registrations older than
+     * --days (default 30).
      *
      * Não é higiene opcional como os outros dois cleanups: um formulário sob
      * ataque grava milhares de linhas por dia, e o que está guardado é dado
@@ -1159,6 +1249,12 @@ $commands = [
      *
      * Só mexe em `blocked_by IS NOT NULL`. Submissão aprovada é lead do
      * cliente e nunca é apagada por idade.
+     *
+     * As duas tabelas de lead, com o mesmo `--days`: o spam de um formulário
+     * de inscrição mora em `registrations` (ele não grava nada em
+     * `form_submissions`), e é o mesmo dado pessoal sem consentimento. A
+     * regra da inscrição mora em Registration::cleanupBlocked(), que usa o
+     * relógio do PHP e é testada; a de envio continua aqui.
      *
      *   0 3 * * *  cd /var/www/<project> && php bin/velk cleanup:spam-submissions
      */
@@ -1180,8 +1276,11 @@ $commands = [
             $deleted++;
         }
 
-        echo "Removed {$deleted} blocked submission" . ($deleted === 1 ? '' : 's')
-           . " older than {$days} day" . ($days === 1 ? '' : 's') . ".\n";
+        $deletedRegistrations = Velk\Models\Registration::cleanupBlocked($days);
+
+        $ago = " older than {$days} day" . ($days === 1 ? '' : 's') . ".\n";
+        echo "Removed {$deleted} blocked submission" . ($deleted === 1 ? '' : 's') . $ago;
+        echo "Removed {$deletedRegistrations} blocked registration" . ($deletedRegistrations === 1 ? '' : 's') . $ago;
     },
 
     /**
@@ -1220,6 +1319,30 @@ $commands = [
         }
 
         echo "Removed {$deleted} incomplete submission" . ($deleted === 1 ? '' : 's')
+           . " older than {$days} day" . ($days === 1 ? '' : 's') . ".\n";
+    },
+
+    /*
+     * Drop registrations that are cancelled, or that never confirmed, older
+     * than --days (default 30), with their uploaded files.
+     *
+     * Retenção de dado pessoal, como os outros cleanup:*, e como eles nada
+     * roda sozinho: o site agenda. Confirmadas nunca saem por idade (são o
+     * registro do evento) e não há webhook — só apaga o que já foi avisado
+     * (cancelada) ou nunca virou inscrição de fato (pendente). Bloqueadas
+     * (spam) não são assunto daqui: saem pelo cleanup:spam-submissions, com
+     * a retenção de spam. A regra mora em Registration::cleanup(), que usa o
+     * relógio do PHP e é testada.
+     *
+     *   0 3 * * *  cd /var/www/<project> && php bin/velk cleanup:registrations
+     */
+    'cleanup:registrations' => function () use ($rootPath, $flags) {
+        $app = Velk\Bootstrap::boot($rootPath);
+        $days = isset($flags['days']) ? max(1, (int) $flags['days']) : 30;
+
+        $deleted = Velk\Models\Registration::cleanup($days);
+
+        echo "Removed {$deleted} registration" . ($deleted === 1 ? '' : 's')
            . " older than {$days} day" . ($days === 1 ? '' : 's') . ".\n";
     },
 

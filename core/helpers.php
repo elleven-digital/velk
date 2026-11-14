@@ -446,6 +446,81 @@ if (!function_exists('form_status')) {
     }
 }
 
+// ─── Inscrições ──────────────────────────────────────────────────────────
+//
+// O formulário de inscrição continua usando form_url(), csrf_field(),
+// form_honeypot(), form_captcha() e form_status(). Estes quatro são da
+// página para onde o link do e-mail leva (`registration.page`).
+
+if (!function_exists('registration_state')) {
+    /**
+     * Inscrições abertas, vagas e datas de um formulário com `registration`:
+     *
+     *   ['open' => true, 'code' => null, 'limit' => 120, 'taken' => 87,
+     *    'remaining' => 33, 'opens_at' => null, 'closes_at' => '2026-12-01 23:59:00']
+     *
+     * `code`: null | 'registration_not_open' | 'registration_closed' |
+     * 'registration_full'. `limit` e `remaining` são null sem limite.
+     * `taken` conta lugares de confirmadas e de pendentes com reserva.
+     */
+    function registration_state(string $formId): array
+    {
+        return \Velk\Services\RegistrationService::state($formId);
+    }
+}
+
+if (!function_exists('registration')) {
+    /**
+     * A inscrição aberta pelo link NESTA sessão para o formulário, ou null
+     * (link não aberto neste navegador, link que já girou):
+     *
+     *   ['id' => 412, 'status' => 'pending', 'holds_seat' => true,
+     *    'email' => 'ana@x.dev', 'seats' => 1, 'values' => [...],
+     *    'created_at' => '…', 'confirmed_at' => null, 'cancelled_at' => null]
+     *
+     * `status`: 'pending' | 'confirmed' | 'cancelled'. `holds_seat` diz se a
+     * pendente ainda segura a vaga (sem reserva, confirmar depende de vaga).
+     * `values` é o que a pessoa enviou ao se inscrever. Nunca o token.
+     */
+    function registration(string $formId): ?array
+    {
+        $r = \Velk\RegistrationController::fromSession($formId);
+        return $r?->toArray();
+    }
+}
+
+if (!function_exists('registration_url')) {
+    /**
+     * Action dos botões da página da inscrição:
+     *   <form method="post" action="<?= e(registration_url()) ?>">
+     *     <?= csrf_field() ?>
+     *     <input type="hidden" name="form" value="workshop">
+     *     <button name="action" value="confirm">…</button>
+     */
+    function registration_url(): string
+    {
+        return base_path() . '/registration';
+    }
+}
+
+if (!function_exists('registration_status')) {
+    /**
+     * Lê e apaga o resultado do último `POST /registration` (null se não
+     * houve): `['status' => 'success'|'info'|'error', 'code' => string]`.
+     * Códigos em docs/messages.md (`registration_confirmed`,
+     * `already_cancelled`, `registration_not_found`, …).
+     */
+    function registration_status(): ?array
+    {
+        $key = \Velk\RegistrationController::STATUS_KEY;
+        $app = \Velk\App::instance();
+        $value = $app->session->get($key);
+        if (!is_array($value)) return null;
+        $app->session->forget($key);
+        return $value;
+    }
+}
+
 if (!function_exists('form_honeypot')) {
     /**
      * Convenience helper that emits a hidden honeypot input. Bots tend to

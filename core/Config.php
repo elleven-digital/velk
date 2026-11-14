@@ -768,6 +768,97 @@ final class Config
         return $out;
     }
 
+    /**
+     * `forms.<id>.registration` — o "este formulário gera inscrições". A
+     * presença da chave é o liga/desliga; não existe flag separada (mesma
+     * lógica de `steps`).
+     *
+     * Devolve a configuração já com os padrões aplicados, para o resto do
+     * sistema nunca repetir `?? 24` ou `?? 'registration'`:
+     * `confirm` true, `confirm_hours` 24, `emails` 'registration',
+     * `webhook` null.
+     *
+     * Declaração malformada devolve null — ou seja, "formulário comum" —,
+     * a mesma política de `formSteps()`: o `schema:validate` é quem recusa
+     * a configuração errada, e em runtime cair no comportamento de hoje é a
+     * degradação segura. Adivinhar uma inscrição a partir de lixo criaria
+     * vaga sem e-mail para confirmar. Como o silêncio esconderia o erro de
+     * quem não rodou o validate, loga uma vez por requisição por formulário.
+     *
+     * Opcionais com valor inválido (`confirm_hours`, `confirm`, `emails`)
+     * caem no padrão em vez de derrubar a inscrição inteira: não mudam a
+     * identidade do fluxo, só o ajuste fino.
+     *
+     * A v1 proíbe `registration` junto com `steps` (o lead em etapas não
+     * tem e-mail confirmado até o fim), então a combinação também é null.
+     *
+     * @return array{email_field:string,page:string,confirm:bool,confirm_hours:int,emails:string,webhook:mixed}|null
+     */
+    public function formRegistration(string $formId): ?array
+    {
+        $form = $this->site['forms'][$formId] ?? null;
+        if (!is_array($form) || !array_key_exists('registration', $form)) {
+            return null;
+        }
+
+        $reg = $this->registrationOrNull($form);
+        if ($reg === null) {
+            static $logged = [];
+            if (!isset($logged[$formId])) {
+                $logged[$formId] = true;
+                error_log("[velk] forms.{$formId}.registration is malformed; treating the form as a plain form (run schema:validate).");
+            }
+        }
+        return $reg;
+    }
+
+    /** @param array<string,mixed> $form @return array{email_field:string,page:string,confirm:bool,confirm_hours:int,emails:string,webhook:mixed}|null */
+    private function registrationOrNull(array $form): ?array
+    {
+        $raw = $form['registration'];
+        if (!is_array($raw) || !empty($form['steps'])) {
+            return null;
+        }
+
+        $emailField = $raw['email_field'] ?? null;
+        if (!is_string($emailField) || $emailField === '') {
+            return null;
+        }
+        $isRequiredEmail = false;
+        foreach ((array) ($form['fields'] ?? []) as $f) {
+            if (is_array($f) && ($f['name'] ?? null) === $emailField) {
+                $isRequiredEmail = ($f['type'] ?? null) === 'email';
+                break;
+            }
+        }
+        if (!$isRequiredEmail) {
+            return null;
+        }
+
+        $page = $raw['page'] ?? null;
+        if (!is_string($page) || !str_starts_with($page, '/')) {
+            return null;
+        }
+
+        $hours = $raw['confirm_hours'] ?? 24;
+        $emails = $raw['emails'] ?? 'registration';
+
+        return [
+            'email_field' => $emailField,
+            'page' => $page,
+            'confirm' => is_bool($raw['confirm'] ?? null) ? $raw['confirm'] : true,
+            'confirm_hours' => is_int($hours) && $hours >= 1 ? $hours : 24,
+            'emails' => is_string($emails) && preg_match('/^[a-z0-9_-]+$/', $emails) === 1 ? $emails : 'registration',
+            'webhook' => $raw['webhook'] ?? null,
+        ];
+    }
+
+    /** O formulário gera inscrições? */
+    public function formHasRegistration(string $formId): bool
+    {
+        return $this->formRegistration($formId) !== null;
+    }
+
     /** O formulário permite preenchimento por etapas? */
     public function formHasSteps(string $formId): bool
     {

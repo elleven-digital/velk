@@ -38,6 +38,13 @@ foreach ($itemTypes as $type => $def) {
 $formsList = (array) ($config->site('forms') ?? []);
 $formCounts = [];
 foreach ($formsList as $fid => $fdef) {
+    // Formulário com `registration`: o badge conta inscrições CONFIRMADAS,
+    // o mesmo número da lista de formulários. Um envio pendente ainda não é
+    // ninguém no evento, e o menu não pode prometer mais gente do que vem.
+    if ($config->formHasRegistration((string) $fid)) {
+        $formCounts[(string) $fid] = \Velk\Services\RegistrationService::confirmedCount((string) $fid);
+        continue;
+    }
     $formCounts[(string) $fid] = (int) \Velk\App::instance()->db->fetchColumn(
         // `blocked_by IS NULL`: o badge conta LEAD, não spam. Sem isso um
         // formulário sob ataque mostraria 4.000 no menu e o cliente abriria
@@ -51,6 +58,17 @@ foreach ($formsList as $fid => $fdef) {
         'SELECT COUNT(*) FROM form_submissions WHERE form_id = ? AND blocked_by IS NULL AND pending_step IS NULL',
         [(string) $fid]
     );
+}
+// Os dois tipos de formulário, cada um no seu grupo do menu: mensagem e
+// inscrição (`registration`). Mesma divisão do índice `/admin/forms?type=`.
+$messageForms = [];
+$registrationForms = [];
+foreach ($formsList as $fid => $fdef) {
+    if ($config->formHasRegistration((string) $fid)) {
+        $registrationForms[$fid] = $fdef;
+    } else {
+        $messageForms[$fid] = $fdef;
+    }
 }
 
 // Theme-defined option groups go in the "Options" sidebar block. Built-in
@@ -73,6 +91,7 @@ $icon = function (string $name): string {
         'code'       => '<polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/>',
         'user-check' => '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><polyline points="16 11 18 13 22 9"/>',
         'globe'      => '<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/>',
+        'ticket'     => '<path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/><path d="M13 5v2"/><path d="M13 17v2"/><path d="M13 11v2"/>',
         default     => '',
     };
     return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">' . $svg . '</svg>';
@@ -194,20 +213,42 @@ $icon = function (string $name): string {
                 <?php endif; ?>
 
                 <?php if (!empty($formsList)): ?>
+                    <?php
+                    // Dois grupos: formulários de mensagem (contato, orçamento) e
+                    // formulários de inscrição (`registration`). Cada um com a
+                    // própria lista — os números ficam só nos formulários, sem
+                    // total no grupo —, que é a do índice
+                    // `/admin/forms` filtrado por `?type=` (FormController::index).
+                    // Site com um tipo só mostra só o grupo dele.
+                    $formsOnIndex = $isExact(admin_url('forms'));
+                    $formsIndexType = \Velk\Admin\Controllers\FormController::indexType(
+                        (string) ($_GET['type'] ?? ''),
+                        $messageForms !== [],
+                        $registrationForms !== []
+                    );
+                    $formGroups = [];
+                    if ($messageForms !== []) {
+                        $formGroups[] = ['type' => 'messages', 'label' => __('nav.forms_messages'), 'icon' => 'inbox', 'url' => admin_url('forms'), 'forms' => $messageForms];
+                    }
+                    if ($registrationForms !== []) {
+                        $formGroups[] = ['type' => 'registrations', 'label' => __('nav.forms_registrations'), 'icon' => 'ticket', 'url' => admin_url('forms') . '?type=registrations', 'forms' => $registrationForms];
+                    }
+                    ?>
                     <div class="nav__group">
                         <div class="nav__group-title"><?= __('nav.forms') ?></div>
-                        <a class="nav__link <?= ($currentPathOnly === admin_url('forms') || $currentPathOnly === admin_url('forms') . '/') ? 'nav__link--active' : '' ?>" href="<?= e(admin_url('forms')) ?>">
-                            <span class="nav__link__icon"><?= $icon('inbox') ?></span>
-                            <span class="nav__link__label"><?= __('nav.forms_all') ?></span>
-                            <span class="nav__link-count"><?= e((string) array_sum($formCounts)) ?></span>
-                        </a>
-                        <?php foreach ($formsList as $fid => $fdef): ?>
-                            <a class="nav__link nav__link--child <?= $isActive(admin_url('forms/' . $fid)) ? 'nav__link--active' : '' ?>" href="<?= e(admin_url('forms/' . $fid)) ?>">
-                                <span class="nav__link__label"><?= e((string)($fdef['label'] ?? $fid)) ?></span>
-                                <?php if (($formCounts[$fid] ?? 0) > 0): ?>
-                                    <span class="nav__link-count"><?= e((string) $formCounts[$fid]) ?></span>
-                                <?php endif; ?>
+                        <?php foreach ($formGroups as $group): ?>
+                            <a class="nav__link <?= ($formsOnIndex && $formsIndexType === $group['type']) ? 'nav__link--active' : '' ?>" href="<?= e($group['url']) ?>">
+                                <span class="nav__link__icon"><?= $icon($group['icon']) ?></span>
+                                <span class="nav__link__label"><?= e($group['label']) ?></span>
                             </a>
+                            <?php foreach ($group['forms'] as $fid => $fdef): ?>
+                                <a class="nav__link nav__link--child <?= $isActive(admin_url('forms/' . $fid)) ? 'nav__link--active' : '' ?>" href="<?= e(admin_url('forms/' . $fid)) ?>">
+                                    <span class="nav__link__label"><?= e((string)($fdef['label'] ?? $fid)) ?></span>
+                                    <?php if (($formCounts[$fid] ?? 0) > 0): ?>
+                                        <span class="nav__link-count"><?= e((string) $formCounts[$fid]) ?></span>
+                                    <?php endif; ?>
+                                </a>
+                            <?php endforeach; ?>
                         <?php endforeach; ?>
                     </div>
                 <?php endif; ?>
