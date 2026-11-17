@@ -10,6 +10,7 @@ use Velk\Models\Item;
 use Velk\Models\Term;
 use Velk\Request;
 use Velk\Response;
+use Velk\Services\ItemBulkService;
 use Velk\Services\VariantService;
 use Velk\TemplateResolver;
 
@@ -56,7 +57,25 @@ final class ItemController extends Controller
             $pg['offset']
         );
 
+        // Taxonomias do tipo que têm termos, na ordem do site.json: cada uma
+        // vira uma opção "Atribuir …" no menu de ações em massa. Sem termos
+        // não há o que atribuir, então a taxonomia vazia fica de fora.
+        $bulkTaxonomies = [];
+        foreach ((array) ($config['taxonomies'] ?? []) as $taxonomy) {
+            $taxonomy = (string) $taxonomy;
+            $terms = Term::all($taxonomy);
+            if ($terms === []) {
+                continue;
+            }
+            $bulkTaxonomies[] = [
+                'key' => $taxonomy,
+                'label' => (string) ($this->app->config->taxonomy($taxonomy)['label'] ?? $taxonomy),
+                'terms' => $terms,
+            ];
+        }
+
         return $this->render('items/index', [
+            'bulkTaxonomies' => $bulkTaxonomies,
             'type' => $type,
             'typeConfig' => $config,
             'items' => $items,
@@ -369,19 +388,101 @@ final class ItemController extends Controller
             return Response::redirect($redirect);
         }
 
-        $deleted = 0;
-        foreach ($ids as $id) {
-            $item = Item::find($id);
-            if ($item !== null && $item->type === $type) {
-                $item->delete();
-                $deleted++;
-            }
-        }
+        $deleted = ItemBulkService::deleteItems($type, $ids);
 
         $message = $deleted === 1
             ? __('items.bulk_flash_deleted_one')
             : __('items.bulk_flash_deleted_other', ['count' => $deleted]);
         $this->app->session->flash($deleted > 0 ? 'success' : 'error', $message);
+
+        return Response::redirect($redirect);
+    }
+
+    /**
+     * Ação em massa da lista (status, termos ou exclusão), escolhida por
+     * `action` no POST. Uma rota só, em vez de uma por ação: o formulário da
+     * lista é um só e a barra de ações decide o que enviar.
+     *
+     * Entrada inválida (ação desconhecida, taxonomia fora do tipo, termo
+     * inexistente) vira flash de erro e nada muda: o serviço valida tudo
+     * antes de escrever. O redirect leva a query da lista, como em
+     * bulkDelete(), para o usuário voltar ao mesmo filtro e página.
+     */
+    public function bulkAction(Request $request, array $params): Response
+    {
+        $auth = $this->requireAuth($request);
+        if ($auth !== null) return $auth;
+        $csrf = $this->verifyCsrfOrFail($request);
+        if ($csrf !== null) return $csrf;
+
+        $type = (string) ($params['type'] ?? '');
+        $config = $this->app->config->itemType($type);
+        if ($config === null) {
+            return Response::notFound(__('items.error_type_not_found', ['type' => $type]));
+        }
+        $redirect = admin_url("items/{$type}") . ($request->query !== [] ? '?' . http_build_query($request->query) : '');
+        $session = $this->app->session;
+
+        $ids = self::parseBulkIds($request->post['ids'] ?? null);
+        if ($ids === []) {
+            $session->flash('error', __('items.bulk_flash_none_selected'));
+            return Response::redirect($redirect);
+        }
+
+        $action = (string) ($request->post['action'] ?? '');
+        try {
+            switch ($action) {
+                case 'status':
+                    $changed = ItemBulkService::setStatus($type, $ids, (string) ($request->post['status'] ?? ''));
+                    $count = count($changed);
+                    // Nada a mudar (já estava no status) não é erro: o
+                    // resultado pedido é o que já existe.
+                    $session->flash('success', match (true) {
+                        $count === 0 => __('items.bulk_flash_nochange'),
+                        $count === 1 => __('items.bulk_flash_status_one'),
+                        default => __('items.bulk_flash_status_other', ['count' => $count]),
+                    });
+                    // Publicar em massa pode fazer um slug traduzido passar a
+                    // colidir com o de outro conteúdo; o salvar individual
+                    // avisa, então o em massa também. Deduplica por idioma +
+                    // endereço: dois itens que disputam o mesmo endereço
+                    // gerariam o mesmo aviso duas vezes.
+                    $conflicts = [];
+                    foreach ($changed as $item) {
+                        foreach (SlugConflicts::forItem($item) as $c) {
+                            $conflicts[$c['language'] . '|' . $c['url']] ??= $c;
+                        }
+                    }
+                    $this->flashSlugConflicts(array_values($conflicts));
+                    break;
+
+                case 'terms':
+                    $taxonomy = (string) ($request->post['taxonomy'] ?? '');
+                    $termIds = array_values((array) ($request->post['terms'] ?? []));
+                    $count = ItemBulkService::assignTerms($type, $ids, $taxonomy, $termIds, (string) ($request->post['mode'] ?? ''));
+                    $label = (string) ($this->app->config->taxonomy($taxonomy)['label'] ?? $taxonomy);
+                    // __raw: o layout escapa o flash ao imprimir; __() escaparia
+                    // o rótulo antes e "Q&A" sairia "Q&amp;A".
+                    $session->flash('success', match (true) {
+                        $count === 0 => __('items.bulk_flash_nochange'),
+                        $count === 1 => __raw('items.bulk_flash_terms_one', ['taxonomy' => $label]),
+                        default => __raw('items.bulk_flash_terms_other', ['count' => $count, 'taxonomy' => $label]),
+                    });
+                    break;
+
+                case 'delete':
+                    $deleted = ItemBulkService::deleteItems($type, $ids);
+                    $session->flash($deleted > 0 ? 'success' : 'error', $deleted === 1
+                        ? __('items.bulk_flash_deleted_one')
+                        : __('items.bulk_flash_deleted_other', ['count' => $deleted]));
+                    break;
+
+                default:
+                    $session->flash('error', __('items.bulk_flash_invalid'));
+            }
+        } catch (\InvalidArgumentException) {
+            $session->flash('error', __('items.bulk_flash_invalid'));
+        }
 
         return Response::redirect($redirect);
     }

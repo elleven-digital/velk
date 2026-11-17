@@ -78,12 +78,13 @@ final class AdminRouter
 
         $router->get($prefix . '/items/{type}', [ItemController::class, 'index']);
         $router->any($prefix . '/items/{type}/new', [ItemController::class, 'create']);
-        // `/translations` and `/bulk-delete` are registered BEFORE `/{id}`
+        // `/translations`, `/bulk-delete` and `/bulk` are registered BEFORE `/{id}`
         // so the router's first-match-wins logic doesn't treat them as an
         // item id and hit ItemController::edit. Same pattern as `/new`
         // already does above.
         $router->any($prefix . '/items/{type}/translations', [ConfigTranslationController::class, 'itemType']);
         $router->post($prefix . '/items/{type}/bulk-delete', [ItemController::class, 'bulkDelete']);
+        $router->post($prefix . '/items/{type}/bulk', [ItemController::class, 'bulkAction']);
         // `reorder` ANTES da rota com {id}, senão "reorder" é capturado como
         // id — mesma preocupação que já vale para `bulk-delete`.
         $router->post($prefix . '/items/{type}/reorder', [ItemController::class, 'reorder']);

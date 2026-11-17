@@ -13,6 +13,17 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Added
 
+- **Bulk actions on the item list.** Every row of the admin item list has a
+  checkbox, and ticking at least one shows the actions bar: change their status (publish or draft), add or
+  replace their terms in a taxonomy (**Adicionar** keeps the existing ones,
+  **Editar** resets them to exactly the checked ones), or delete them, all from
+  an **Ações…** menu. Each action opens a dialog first. A status or terms
+  change applies to every selected item or to none; ids from another type are
+  ignored, while an invalid taxonomy or term rejects the whole action and
+  nothing changes. Term changes don't touch `updated_at`. The
+  selection is the page on screen, up to 200 items. The old trash toggle is gone
+  from the item list (the taxonomy terms list keeps it); `bulk-delete` keeps
+  working.
 - **Form templates: the client creates forms in the panel.** Declare
   `form_templates` in `site.json` (the same keys as a form, plus `label` and
   `partial`) and the forms index gets a **"+ Criar formulário"** button: the

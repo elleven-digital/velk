@@ -1337,6 +1337,24 @@ Cloudflare Worker, for example); that's hosting configuration, not the core's.
 (SEO specifically is already built-in — see "Built-in SEO fields" above —
 so you don't need a field group for it.)
 
+## Bulk actions on the item list
+
+The admin item list (`/admin/items/{type}`) shows a checkbox on every row; the
+actions bar appears as soon as at least one row is ticked, and its **Ações…**
+menu offers
+**Alterar status** (publish or draft; publishing fills `published_at` only
+where it is empty), one **Atribuir {taxonomy}** entry per taxonomy of the type
+that has terms (**Adicionar** keeps the existing terms, **Editar** resets the
+item to exactly the checked ones, and with none checked clears that taxonomy
+after a confirmation), and **Excluir**. Each action is a native `<dialog>`.
+The server side is `POST /admin/items/{type}/bulk` with `action` =
+`status` | `terms` | `delete`, handled by `core/Services/ItemBulkService.php`:
+status and terms are all-or-nothing in one transaction, ids from another type
+are ignored, an invalid taxonomy or term id changes nothing, term changes
+leave `updated_at` alone, and the status action warns about translated-slug
+conflicts the way the single-item save does. The selection is the page on
+screen, capped at 200. The old `bulk-delete` route still works.
+
 ## Media library
 
 The library lives at `/admin/media`. It supports:

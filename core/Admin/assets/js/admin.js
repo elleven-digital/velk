@@ -1132,7 +1132,7 @@ const slugify = (str) => {
     .replace(/^-+|-+$/g, '') || 'item';
 };
 
-// ── Bulk actions (items/terms list — bulk delete) ───────────────────────────
+// ── Bulk actions (items list — status/terms/delete; terms list — delete) ────
 // Toggled purely client-side: `data-bulk-toggle` (icon button — in the
 // filter bar on items, in the header on terms) flips `is-bulk-active` on the
 // `[data-bulk-list]` container that wraps the action bar + table; CSS
@@ -1144,26 +1144,64 @@ const slugify = (str) => {
 // one `[data-bulk-list]` exists per page (items/index or terms/index), so
 // this is a page-level singleton, not a repeating-widget init like the
 // others above.
+//
+// Lista de itens: em vez do botão "Excluir selecionados" há um menu de ações
+// (`data-bulk-action-menu`); escolher uma opção abre o <dialog> dela
+// (`data-bulk-dialog="<ação>"`), onde a pessoa configura e confirma. As
+// caixas das linhas dali não têm `name` nem `form`: os ids marcados viram
+// `ids[]` escondidos no formulário da janela na hora do envio. A lista de
+// termos de taxonomia não tem menu nem janelas e segue no caminho antigo
+// (botão `data-bulk-submit` + caixas ligadas ao #bulk-delete-form).
 const initBulkActions = () => {
   const toggleBtn = document.querySelector('[data-bulk-toggle]');
   const root = document.querySelector('[data-bulk-list]');
-  if (!toggleBtn || !root) return;
+  // Lista de itens: seleção sempre ligada, sem botão (`data-bulk-always`).
+  // Lista de termos: o botão liga e desliga o modo, como antes.
+  const always = root?.hasAttribute('data-bulk-always') ?? false;
+  if (!root || (!toggleBtn && !always)) return;
 
   const selectAll = root.querySelector('[data-bulk-select-all]');
   const submitBtn = root.querySelector('[data-bulk-submit]');
   const countEl = root.querySelector('[data-bulk-count]');
   const cancelBtn = root.querySelector('[data-bulk-cancel]');
+  // Menu de ações = disclosure (botão + lista de botões). Na lista de termos
+  // de taxonomia nada disso existe: tudo abaixo tolera elemento ausente.
+  const menuToggle = root.querySelector('[data-bulk-actions-toggle]');
+  const menuList = root.querySelector('[data-bulk-actions-list]');
+  // As janelas ficam fora de `root` (fora da tabela, sem form aninhado).
+  const dialogs = Array.from(document.querySelectorAll('[data-bulk-dialog]'));
   const checkboxes = () => Array.from(root.querySelectorAll('[data-bulk-checkbox]'));
+  const checkedBoxes = () => checkboxes().filter((cb) => cb.checked);
+
+  const countLabel = (n) => (n === 1
+    ? t('js_bulk_selected_one', '1 selected')
+    : t('js_bulk_selected_other', '{count} selected').replace('{count}', String(n)));
+
+  const menuItems = () => (menuList ? Array.from(menuList.querySelectorAll('[data-bulk-open]')) : []);
+  const closeMenu = (returnFocus = false) => {
+    if (!menuToggle || !menuList || menuList.hidden) return;
+    menuList.hidden = true;
+    menuToggle.setAttribute('aria-expanded', 'false');
+    if (returnFocus) menuToggle.focus();
+  };
+  const openMenu = () => {
+    if (!menuToggle || !menuList || menuToggle.disabled) return;
+    menuList.hidden = false;
+    menuToggle.setAttribute('aria-expanded', 'true');
+    menuItems()[0]?.focus();
+  };
 
   const updateCount = () => {
     const boxes = checkboxes();
-    const n = boxes.filter((cb) => cb.checked).length;
-    if (countEl) {
-      countEl.textContent = n === 1
-        ? t('js_bulk_selected_one', '1 selected')
-        : t('js_bulk_selected_other', '{count} selected').replace('{count}', String(n));
-    }
+    const n = checkedBoxes().length;
+    if (countEl) countEl.textContent = countLabel(n);
     if (submitBtn) submitBtn.disabled = n === 0;
+    if (menuToggle) {
+      menuToggle.disabled = n === 0;
+      if (n === 0) closeMenu();
+    }
+    // Sem modo de seleção, a barra existe só enquanto houver item marcado.
+    if (always) root.classList.toggle('has-selection', n > 0);
     if (selectAll) {
       selectAll.checked = boxes.length > 0 && n === boxes.length;
       selectAll.indeterminate = n > 0 && n < boxes.length;
@@ -1175,8 +1213,8 @@ const initBulkActions = () => {
     // O botão vive FORA de `root` (barra de filtros), então não herda a
     // classe. Sem isto, quem liga o modo não tem como ver por qual botão
     // desligar — a barra de seleção some no scroll de uma lista longa.
-    toggleBtn.classList.toggle('is-active', active);
-    toggleBtn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    toggleBtn?.classList.toggle('is-active', active);
+    toggleBtn?.setAttribute('aria-pressed', active ? 'true' : 'false');
     if (!active) {
       checkboxes().forEach((cb) => { cb.checked = false; });
       if (selectAll) selectAll.indeterminate = false;
@@ -1184,7 +1222,7 @@ const initBulkActions = () => {
     updateCount();
   };
 
-  toggleBtn.addEventListener('click', () => setActive(!root.classList.contains('is-bulk-active')));
+  toggleBtn?.addEventListener('click', () => setActive(!root.classList.contains('is-bulk-active')));
   cancelBtn?.addEventListener('click', () => setActive(false));
 
   selectAll?.addEventListener('change', () => {
@@ -1197,6 +1235,98 @@ const initBulkActions = () => {
   // and consistent with the delegated patterns used elsewhere in this file).
   root.addEventListener('change', (e) => {
     if (e.target instanceof Element && e.target.matches('[data-bulk-checkbox]')) updateCount();
+  });
+
+  // Menu de ações → janela. Disclosure em vez de <select>: setas num select
+  // fechado disparam `change` e abririam a janela da primeira opção, deixando
+  // o teclado preso (WCAG 3.2.2). Aqui só Enter/clique abre algo.
+  menuToggle?.addEventListener('click', () => {
+    if (menuList?.hidden) openMenu(); else closeMenu();
+  });
+
+  menuList?.addEventListener('click', (e) => {
+    const item = e.target instanceof Element ? e.target.closest('[data-bulk-open]') : null;
+    if (!item) return;
+    closeMenu();
+    const dialog = dialogs.find((d) => d.dataset.bulkDialog === item.dataset.bulkOpen);
+    if (!dialog || typeof dialog.showModal !== 'function') return;
+    const label = countLabel(checkedBoxes().length);
+    dialog.querySelectorAll('[data-bulk-dialog-count]').forEach((el) => { el.textContent = label; });
+    dialog.showModal();
+  });
+
+  // Teclado: Esc fecha e devolve o foco ao botão; setas andam entre as entradas.
+  menuList?.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      closeMenu(true);
+      return;
+    }
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    const items = menuItems();
+    if (items.length === 0) return;
+    e.preventDefault();
+    const i = items.indexOf(document.activeElement);
+    const next = e.key === 'ArrowDown' ? (i + 1) % items.length : (i - 1 + items.length) % items.length;
+    items[next].focus();
+  });
+  menuToggle?.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && menuList && !menuList.hidden) {
+      e.preventDefault();
+      closeMenu(true);
+    }
+  });
+
+  // Clique fora fecha a lista.
+  document.addEventListener('click', (e) => {
+    if (!menuList || menuList.hidden) return;
+    // Element, não Node: `Node` aqui é o do tiptap (import no topo) e sombreia o do DOM.
+    if (e.target instanceof Element && (menuList.contains(e.target) || menuToggle?.contains(e.target))) return;
+    closeMenu();
+  });
+
+  dialogs.forEach((dialog) => {
+    // Esc já fecha o <dialog> nativamente; o Cancelar faz o mesmo.
+    dialog.querySelector('[data-bulk-dialog-cancel]')?.addEventListener('click', () => dialog.close());
+    // Fechar limpa a escolha, senão a janela reabre com o status/termos da vez anterior.
+    dialog.addEventListener('close', () => dialog.querySelector('form')?.reset());
+
+    const form = dialog.querySelector('form');
+    form?.addEventListener('submit', (e) => {
+      const ids = checkedBoxes();
+      if (ids.length === 0) { e.preventDefault(); return; }
+
+      if (form.hasAttribute('data-bulk-terms-form')) {
+        const replace = form.querySelector('[name="mode"]:checked')?.value === 'replace';
+        const anyTerm = form.querySelector('[name="terms[]"]:checked') !== null;
+        if (!anyTerm && !replace) {
+          e.preventDefault();
+          window.alert(t('js_bulk_need_term', 'Check at least one term.'));
+          return;
+        }
+        // Modo "Editar" (valor `replace`) sem nenhum termo limpa a taxonomia dos itens: pede confirmação.
+        if (!anyTerm && replace) {
+          // Função no replace: um `$` no rótulo não pode virar padrão especial ($&, $1…).
+          const taxLabel = dialog.dataset.bulkTaxonomyLabel || '';
+          const msg = t('js_bulk_confirm_clear', 'The selected items ({count}) will be left with no term in {taxonomy}. Continue?')
+            .replace('{count}', () => String(ids.length))
+            .replace('{taxonomy}', () => taxLabel);
+          if (!window.confirm(msg)) { e.preventDefault(); return; }
+        }
+      }
+
+      // Reenvio seguro: tira os ids de uma tentativa anterior antes de pôr os de agora.
+      form.querySelectorAll('input[data-bulk-id]').forEach((el) => el.remove());
+      ids.forEach((cb) => {
+        const input = document.createElement('input');
+        input.type = 'hidden';
+        input.name = 'ids[]';
+        input.value = cb.value;
+        input.setAttribute('data-bulk-id', '');
+        form.appendChild(input);
+      });
+    });
   });
 
   updateCount();

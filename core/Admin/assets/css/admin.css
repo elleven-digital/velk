@@ -3366,7 +3366,7 @@ details[open] > summary .chevron {
 }
 
 /* =============================================================================
-   BULK ACTIONS (exclusão em massa — items/index.php, terms/index.php)
+   BULK ACTIONS (ações em massa — items/index.php, terms/index.php)
 
    A coluna de checkbox e a barra de ações ficam ocultas por padrão; o JS
    (initBulkActions, admin.js) alterna a classe `is-bulk-active` no
@@ -3400,10 +3400,132 @@ details[open] > summary .chevron {
   display: flex;
 }
 
+/* Lista de itens: sem modo de seleção. As caixas ficam sempre à vista e a
+   barra só aparece com ao menos um item marcado (`has-selection`, posto
+   pelo initBulkActions). A lista de termos segue com o botão de ligar. */
+.bulk-list.is-bulk-always .bulk-list__col {
+  display: table-cell;
+}
+
+.bulk-list.is-bulk-always .bulk-list__bar {
+  display: none;
+}
+
+.bulk-list.is-bulk-always.has-selection .bulk-list__bar {
+  display: flex;
+}
+
 .bulk-list__count {
   font-size: 12.5px;
   font-weight: 500;
   color: var(--ink-2);
+}
+
+/* Menu de ações: botão + lista logo abaixo (disclosure). O `hidden` do HTML
+   esconde a lista; aqui só o visual quando aberta. */
+.bulk-list__actions {
+  position: relative;
+}
+
+.bulk-list__actions-list {
+  position: absolute;
+  top: calc(100% + var(--s-1));
+  right: 0;
+  z-index: 20;
+  min-width: 200px;
+  display: flex;
+  flex-direction: column;
+  padding: var(--s-1);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  box-shadow: var(--shadow-md);
+}
+
+.bulk-list__actions-list[hidden] {
+  display: none;
+}
+
+.bulk-list__actions-list button {
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  padding: var(--s-2) var(--s-3);
+  border: 0;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.bulk-list__actions-list button:hover,
+.bulk-list__actions-list button:focus-visible {
+  background: var(--surface-3);
+}
+
+/* Janelas das ações em massa (<dialog> aberto com showModal). */
+.bulk-dialog {
+  width: min(520px, calc(100vw - 32px));
+  padding: var(--s-5);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.bulk-dialog::backdrop {
+  background: rgba(0, 0, 0, .4);
+}
+
+.bulk-dialog__title {
+  margin: 0 0 var(--s-4);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.bulk-dialog__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+}
+
+.bulk-dialog__choice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-2);
+  font-size: 13.5px;
+}
+
+.bulk-dialog__choice small {
+  display: block;
+}
+
+.bulk-dialog__modes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--s-3);
+}
+
+@media (max-width: 480px) {
+  .bulk-dialog__modes { grid-template-columns: 1fr; }
+}
+
+.bulk-dialog__terms {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  max-height: 220px;
+  overflow-y: auto;
+  padding: var(--s-3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+}
+
+.bulk-dialog__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--s-2);
+  margin-top: var(--s-5);
 }
 
 /* Os dois marcadores de spam nos preenchimentos.

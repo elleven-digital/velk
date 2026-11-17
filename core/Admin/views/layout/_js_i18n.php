@@ -44,4 +44,8 @@ echo json_script('velk-admin-i18n', [
         // em dois lugares que poderiam divergir com o tempo.
         'js_bulk_selected_one'    => __('items.bulk_selected_one'),
         'js_bulk_selected_other'  => __('items.bulk_selected_other'),
+        // Ações em massa da lista de itens: o JS preenche {count} e {taxonomy}
+        // na hora, então vão com o placeholder (__raw não escapa `{}`).
+        'js_bulk_confirm_clear'   => __raw('items.bulk_confirm_clear'),
+        'js_bulk_need_term'       => __('items.bulk_need_term'),
 ]);
