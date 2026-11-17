@@ -362,9 +362,11 @@ final class Item
      * WHERE da listagem/contagem do admin — compartilhado entre listAdmin
      * e countAdmin pra nunca divergirem. Pura — testável isolada.
      *
+     * @param array{0: list<string>, 1: list<mixed>} $extra cláusulas a mais
+     *   (os filtros avançados do painel, ver `Admin\ItemFilters::where()`)
      * @return array{0: string, 1: array}
      */
-    public static function adminWhere(string $type, ?string $status, ?string $search): array
+    public static function adminWhere(string $type, ?string $status, ?string $search, array $extra = [[], []]): array
     {
         $params = [$type];
         $where = ['type = ?'];
@@ -379,13 +381,17 @@ final class Item
             $params[] = $needle;
             $params[] = $needle;
         }
+        foreach ($extra[0] as $clause) {
+            $where[] = $clause;
+        }
+        array_push($params, ...$extra[1]);
         return [implode(' AND ', $where), $params];
     }
 
     /** @param int $limit 0 = sem limite (compat com chamadas existentes) */
-    public static function listAdmin(string $type, ?string $status = null, ?string $search = null, int $limit = 0, int $offset = 0): array
+    public static function listAdmin(string $type, ?string $status = null, ?string $search = null, int $limit = 0, int $offset = 0, array $extra = [[], []]): array
     {
-        [$where, $params] = self::adminWhere($type, $status, $search);
+        [$where, $params] = self::adminWhere($type, $status, $search, $extra);
         // A listagem do painel PRECISA seguir a mesma ordem do site quando o
         // tipo é de ordem manual — é o que a pessoa arrasta. `created_at
         // DESC` antes do `id ASC`: é a ordem PADRÃO do painel (o ramo sem a
@@ -402,9 +408,9 @@ final class Item
         return array_map(fn($r) => self::fromRow($r), $rows);
     }
 
-    public static function countAdmin(string $type, ?string $status = null, ?string $search = null): int
+    public static function countAdmin(string $type, ?string $status = null, ?string $search = null, array $extra = [[], []]): int
     {
-        [$where, $params] = self::adminWhere($type, $status, $search);
+        [$where, $params] = self::adminWhere($type, $status, $search, $extra);
         return (int) App::instance()->db->fetchColumn(
             'SELECT COUNT(*) FROM items WHERE ' . $where,
             $params

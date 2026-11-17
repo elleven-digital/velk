@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Velk\Admin\Controllers;
 
+use Velk\Admin\ItemFilters;
 use Velk\Admin\SlugConflicts;
 use Velk\FieldRenderer;
 use Velk\Models\Item;
@@ -43,10 +44,17 @@ final class ItemController extends Controller
             $statusFilter = '';
         }
 
+        // Filtros avançados: taxonomias, datas e campos `filterable` do
+        // site.json. Só o que bate com o schema vira SQL (ItemFilters).
+        $filterDefs = ItemFilters::definitions($type);
+        $activeFilters = ItemFilters::fromQuery($request->query, $filterDefs);
+        $filterWhere = ItemFilters::where($activeFilters);
+
         $total = Item::countAdmin(
             $type,
             $statusFilter !== '' ? $statusFilter : null,
-            $search !== '' ? $search : null
+            $search !== '' ? $search : null,
+            $filterWhere
         );
         $pg = \Velk\Paginator::make($request->query['page'] ?? null, $total);
         $items = Item::listAdmin(
@@ -54,7 +62,8 @@ final class ItemController extends Controller
             $statusFilter !== '' ? $statusFilter : null,
             $search !== '' ? $search : null,
             $pg['perPage'],
-            $pg['offset']
+            $pg['offset'],
+            $filterWhere
         );
 
         // Taxonomias do tipo que têm termos, na ordem do site.json: cada uma
@@ -76,6 +85,9 @@ final class ItemController extends Controller
 
         return $this->render('items/index', [
             'bulkTaxonomies' => $bulkTaxonomies,
+            'filterDefs' => $filterDefs,
+            'activeFilters' => $activeFilters,
+            'activeFilterCount' => ItemFilters::activeCount($activeFilters),
             'type' => $type,
             'typeConfig' => $config,
             'items' => $items,

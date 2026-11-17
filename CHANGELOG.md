@@ -13,6 +13,14 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Added
 
+- **Filters on the item list.** A **Filtros** button next to the status
+  filter opens a panel to filter by each taxonomy of the type (a parent term
+  includes its children), by creation and update date ranges, and by custom
+  fields the theme marks with `"filterable": true` — `select`, `boolean`,
+  `date` (range), `number` (range) and `item`. Filters combine, live in the
+  URL, and carry over to pagination and bulk actions. `schema:validate`
+  rejects `filterable` on free-text fields, inside repeaters or flexible
+  fields, and outside item types.
 - **Bulk actions on the item list.** Every row of the admin item list has a
   checkbox, and ticking at least one shows the actions bar: change their status (publish or draft), add or
   replace their terms in a taxonomy (**Adicionar** keeps the existing ones,

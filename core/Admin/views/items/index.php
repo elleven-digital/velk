@@ -7,8 +7,22 @@
  * @var string $statusFilter
  * @var bool $ordemManual
  * @var list<array{key:string,label:string,terms:list<\Velk\Models\Term>}> $bulkTaxonomies
+ * @var array $filterDefs        o que dá para filtrar (Admin\ItemFilters::definitions)
+ * @var array $activeFilters     os filtros válidos da URL (ItemFilters::fromQuery)
+ * @var int   $activeFilterCount quantos filtros avançados estão ligados
  */
-$hasFilters = $search !== '' || $statusFilter !== '';
+$filterDefs = $filterDefs ?? ['taxonomies' => [], 'fields' => []];
+$activeFilters = $activeFilters ?? ['taxonomies' => [], 'created' => ['from' => null, 'to' => null], 'updated' => ['from' => null, 'to' => null], 'fields' => []];
+$activeFilterCount = $activeFilterCount ?? 0;
+$hasFilters = $search !== '' || $statusFilter !== '' || $activeFilterCount > 0;
+// Valor de um campo filtrado para repor no controle (checkbox vira '1'/'0').
+$fieldValue = static fn(string $name, ?string $side = null): string => (string) (
+    $side === null
+        ? (is_bool($activeFilters['fields'][$name]['value'] ?? null)
+            ? ($activeFilters['fields'][$name]['value'] ? '1' : '0')
+            : ($activeFilters['fields'][$name]['value'] ?? ''))
+        : ($activeFilters['fields'][$name]['value'][$side] ?? '')
+);
 $singularLabel = (string) ($typeConfig['label_singular'] ?? $type);
 // Ações em massa: os formulários das janelas (<dialog>, ver abaixo)
 // carregam a MESMA query string da listagem atual (filtros + página) —
@@ -49,6 +63,12 @@ $bulkAction = admin_url('items/' . $type . '/bulk')
     </label>
 
     <div class="tbl-filters">
+        <?php // `type="button"`: a barra é um <form method="get">; sem isto o clique enviaria a busca. ?>
+        <button type="button" class="tbl-pill tbl-filters-toggle<?= $activeFilterCount > 0 ? ' is-active' : '' ?>" data-filters-toggle
+                aria-expanded="<?= $activeFilterCount > 0 ? 'true' : 'false' ?>" aria-controls="item-filters">
+            <span class="tbl-filters-toggle__label"><?= __('items.filters_button') ?></span>
+            <?php if ($activeFilterCount > 0): ?><span class="tbl-filters-toggle__count" data-filters-count><?= (int) $activeFilterCount ?></span><span class="sr-only"><?= __('items.filters_active') ?></span><?php endif; ?>
+        </button>
         <label class="tbl-pill">
             <span class="tbl-pill__label"><?= __('items.status_label') ?></span>
             <select name="status" class="tbl-pill__select" data-autosubmit>
@@ -63,6 +83,76 @@ $bulkAction = admin_url('items/' . $type . '/bulk')
                 <?= __('items.clear') ?>
             </a>
         <?php endif; ?>
+    </div>
+
+    <?php // Filtros avançados, no MESMO form GET da busca e do status: o
+          // autosubmit do status e o Enter na busca levam os filtros junto. ?>
+    <div class="tbl-filters-panel" id="item-filters" data-filters-panel<?= $activeFilterCount > 0 ? '' : ' hidden' ?>>
+        <div class="tbl-filters-panel__grid">
+            <?php foreach ($filterDefs['taxonomies'] as $tax): ?>
+                <?php if ($tax['terms'] === []) continue; ?>
+                <label class="tbl-filter">
+                    <span class="tbl-filter__label"><?= e($tax['label']) ?></span>
+                    <select class="input input--select" name="tax[<?= e($tax['key']) ?>]">
+                        <option value=""><?= __('items.filters_all') ?></option>
+                        <?php foreach ($tax['terms'] as $term): ?>
+                            <option value="<?= (int) $term['id'] ?>"<?= ($activeFilters['taxonomies'][$tax['key']] ?? null) === $term['id'] ? ' selected' : '' ?>><?= str_repeat('— ', $term['depth']) . e($term['label']) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </label>
+            <?php endforeach; ?>
+
+            <?php foreach (['created' => 'items.filters_created', 'updated' => 'items.filters_updated'] as $dateKey => $dateLabel): ?>
+                <div class="tbl-filter">
+                    <span class="tbl-filter__label"><?= __($dateLabel) ?></span>
+                    <div class="tbl-filter__range">
+                        <input class="input" type="date" name="<?= $dateKey ?>_from" value="<?= e((string) ($activeFilters[$dateKey]['from'] ?? '')) ?>" aria-label="<?= __($dateLabel) ?> — <?= __('items.filters_from') ?>">
+                        <span class="muted"><?= __('items.filters_to') ?></span>
+                        <input class="input" type="date" name="<?= $dateKey ?>_to" value="<?= e((string) ($activeFilters[$dateKey]['to'] ?? '')) ?>" aria-label="<?= __($dateLabel) ?> — <?= __('items.filters_to') ?>">
+                    </div>
+                </div>
+            <?php endforeach; ?>
+
+            <?php foreach ($filterDefs['fields'] as $field): ?>
+                <?php $fname = $field['name']; ?>
+                <?php if (in_array($field['type'], ['select', 'item'], true)): ?>
+                    <label class="tbl-filter">
+                        <span class="tbl-filter__label"><?= e($field['label']) ?></span>
+                        <select class="input input--select" name="f[<?= e($fname) ?>]">
+                            <option value=""><?= __('items.filters_all') ?></option>
+                            <?php foreach ($field['options'] as $optValue => $optLabel): ?>
+                                <option value="<?= e((string) $optValue) ?>"<?= $fieldValue($fname) === (string) $optValue ? ' selected' : '' ?>><?= e($optLabel) ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </label>
+                <?php elseif ($field['type'] === 'boolean'): ?>
+                    <label class="tbl-filter">
+                        <span class="tbl-filter__label"><?= e($field['label']) ?></span>
+                        <select class="input input--select" name="f[<?= e($fname) ?>]">
+                            <option value=""><?= __('items.filters_all') ?></option>
+                            <option value="1"<?= $fieldValue($fname) === '1' ? ' selected' : '' ?>><?= __('items.filters_yes') ?></option>
+                            <option value="0"<?= $fieldValue($fname) === '0' ? ' selected' : '' ?>><?= __('items.filters_no') ?></option>
+                        </select>
+                    </label>
+                <?php else: ?>
+                    <?php [$lo, $hi, $inputType] = $field['type'] === 'date' ? ['from', 'to', 'date'] : ['min', 'max', 'number']; ?>
+                    <div class="tbl-filter">
+                        <span class="tbl-filter__label"><?= e($field['label']) ?></span>
+                        <div class="tbl-filter__range">
+                            <input class="input" type="<?= $inputType ?>"<?= $inputType === 'number' ? ' step="any" placeholder="' . __('items.filters_min') . '"' : '' ?> name="f[<?= e($fname) ?>][<?= $lo ?>]" value="<?= e($fieldValue($fname, $lo)) ?>" aria-label="<?= e($field['label']) ?> — <?= $lo === 'from' ? __('items.filters_from') : __('items.filters_min') ?>">
+                            <span class="muted"><?= __('items.filters_to') ?></span>
+                            <input class="input" type="<?= $inputType ?>"<?= $inputType === 'number' ? ' step="any" placeholder="' . __('items.filters_max') . '"' : '' ?> name="f[<?= e($fname) ?>][<?= $hi ?>]" value="<?= e($fieldValue($fname, $hi)) ?>" aria-label="<?= e($field['label']) ?> — <?= $hi === 'to' ? __('items.filters_to') : __('items.filters_max') ?>">
+                        </div>
+                    </div>
+                <?php endif; ?>
+            <?php endforeach; ?>
+        </div>
+        <div class="tbl-filters-panel__actions">
+            <?php if ($hasFilters): ?>
+                <a class="button button--small button--ghost" href="<?= e(admin_url('items/' . $type)) ?>"><?= __('items.clear_filters') ?></a>
+            <?php endif; ?>
+            <button type="submit" class="button button--small"><?= __('items.filters_apply') ?></button>
+        </div>
     </div>
 </form>
 

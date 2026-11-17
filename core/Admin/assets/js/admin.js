@@ -1332,6 +1332,30 @@ const initBulkActions = () => {
   updateCount();
 };
 
+// Filtros avançados da lista de itens: o botão "Filtros" abre e fecha o
+// painel, que vive no mesmo <form method="get"> da busca. Os controles
+// vazios do painel saem do envio — senão toda URL filtrada carregaria
+// `tax[x]=&f[y]=&created_from=` e o link compartilhado ficaria ilegível.
+// Pelo evento `formdata`, e não tirando o `name` no submit: ele também
+// dispara no form.submit() do autosubmit do status, e não mexe no DOM —
+// uma página restaurada pelo Voltar (bfcache) continua com todos os nomes.
+const initItemFilters = () => {
+  const toggle = document.querySelector('[data-filters-toggle]');
+  const panel = document.querySelector('[data-filters-panel]');
+  if (!toggle || !panel) return;
+  toggle.addEventListener('click', () => {
+    panel.hidden = !panel.hidden;
+    toggle.setAttribute('aria-expanded', panel.hidden ? 'false' : 'true');
+  });
+  const form = panel.closest('form');
+  form?.addEventListener('formdata', (e) => {
+    const panelNames = new Set(Array.from(panel.querySelectorAll('[name]'), (el) => el.name));
+    for (const [key, value] of Array.from(e.formData.entries())) {
+      if (value === '' && panelNames.has(key)) e.formData.delete(key);
+    }
+  });
+};
+
 const initConfirms = () => {
   document.querySelectorAll('[data-confirm]').forEach((form) => {
     form.addEventListener('submit', (e) => {
@@ -2768,3 +2792,4 @@ boot(initLangTabs);
 boot(initTranslationsTable);
 boot(initMobileMenu);
 boot(initBulkActions);
+boot(initItemFilters);

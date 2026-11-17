@@ -1355,6 +1355,49 @@ leave `updated_at` alone, and the status action warns about translated-slug
 conflicts the way the single-item save does. The selection is the page on
 screen, capped at 200. The old `bulk-delete` route still works.
 
+## Filters on the item list
+
+Next to the status filter, the item list has a **Filtros** button that opens a
+panel (in the same GET form as the search, so every filter lives in the URL
+and survives pagination and bulk actions). It always offers:
+
+- one select per **taxonomy** of the type (with terms). In a hierarchical
+  taxonomy a parent also brings the items of all its descendants;
+- **Criado em** and **Atualizado em**, each a from/to date range (whole days).
+
+Custom fields join the panel only when the theme opts in, field by field, with
+`"filterable": true` (default `false`). Only closed-value types can be
+filterable — free text can't:
+
+| Type | Filter |
+|------|--------|
+| `select` | one of the field's `options` |
+| `boolean` | Yes / No (No also matches items that never saved the field) |
+| `date` | from/to range |
+| `number` | min/max range (items without a value are left out) |
+| `item` | one of the items of its `item_type` |
+
+```json
+{ "name": "modalidade", "type": "select", "label": "Modalidade", "filterable": true,
+  "options": { "online": "Online", "presencial": "Presencial" } }
+```
+
+Fields inside a `group` or `tabs` can be filterable; fields inside a
+`repeater` or `flexible` can't (their value is a list). With per-template
+fields, the filterable fields of every template are offered. All filters
+combine with AND. The URL parameters are `tax[<taxonomy>]=<term id>`,
+`created_from`/`created_to`/`updated_from`/`updated_to` (`YYYY-MM-DD`),
+`f[<field>]=<value>`, `f[<field>][from|to]` and `f[<field>][min|max]`;
+anything that doesn't match the schema is ignored (`core/Admin/ItemFilters.php`).
+Values are read from the default-language `fields` column, with no index —
+fine for the hundreds to few thousands of items a site has.
+Number and date ranges leave out items whose field was saved blank. With
+per-template fields, a `select` declared in several templates offers the
+options of all of them, and boolean "No" also matches items whose template
+doesn't have the field. `schema:validate` rejects `filterable` on a
+non-filterable type, inside a repeater/flexible, outside item types, or as
+anything but a boolean.
+
 ## Media library
 
 The library lives at `/admin/media`. It supports:

@@ -965,6 +965,43 @@ $commands = [
             $checkItemTypes($fields, $path);
         }
 
+        // `filterable`: o campo vira filtro na lista de itens do painel
+        // (Admin\ItemFilters). Só tipos de valor fechado, e nunca dentro de
+        // repetidor/flexível (o valor é uma lista) — em qualquer outro caso o
+        // filtro simplesmente não apareceria, sem aviso nenhum.
+        $filterableTypes = Velk\Admin\ItemFilters::FIELD_TYPES;
+        $checkFilterable = function (array $fields, string $where, bool $inList, bool $isItemType) use (&$checkFilterable, &$issues, $filterableTypes): void {
+            foreach ($fields as $f) {
+                if (!is_array($f)) continue;
+                $ftype = (string) ($f['type'] ?? 'text');
+                $fname = (string) ($f['name'] ?? '?');
+                if (array_key_exists('filterable', $f)) {
+                    if (!is_bool($f['filterable'])) {
+                        $issues[] = "{$where}: field \"{$fname}\": 'filterable' must be a boolean (true/false, unquoted).";
+                    } elseif ($f['filterable'] === true && !$isItemType) {
+                        $issues[] = "{$where}: field \"{$fname}\": 'filterable' only works on item type fields (it filters the admin item list).";
+                    } elseif ($f['filterable'] === true && $inList) {
+                        $issues[] = "{$where}: field \"{$fname}\" is inside a repeater or flexible field and can't be filterable.";
+                    } elseif ($f['filterable'] === true && !in_array($ftype, $filterableTypes, true)) {
+                        $issues[] = "{$where}: field \"{$fname}\" is \"{$ftype}\", which can't be filterable (filterable types: " . implode(', ', $filterableTypes) . ').';
+                    }
+                }
+                $nested = $inList || in_array($ftype, ['repeater', 'flexible'], true);
+                if (is_array($f['fields'] ?? null)) $checkFilterable($f['fields'], $where, $nested, $isItemType);
+                foreach ((array) ($f['tabs'] ?? []) as $tab) {
+                    if (is_array($tab['fields'] ?? null)) $checkFilterable($tab['fields'], $where, $nested, $isItemType);
+                }
+                foreach ((array) ($f['layouts'] ?? []) as $layout) {
+                    if (is_array($layout['fields'] ?? null)) $checkFilterable($layout['fields'], $where, true, $isItemType);
+                }
+            }
+        };
+        foreach ($refLists as $path => $fields) {
+            // Só os campos de item type viram filtro: em página, opções,
+            // taxonomia, membros ou bloco a flag não teria efeito nenhum.
+            $checkFilterable($fields, $path, false, str_starts_with((string) $path, 'Item type '));
+        }
+
         foreach ($fieldLists as $path => $fields) {
             foreach (Velk\FieldRenderer::validateFields($fields, $path) as $issue) {
                 $issues[] = $issue;
