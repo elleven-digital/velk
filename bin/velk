@@ -307,6 +307,9 @@ $commands = [
         $app = Velk\Bootstrap::boot($rootPath);
         $issues = [];
         $site = $app->config->site();
+        // Os `forms` do site.json, sem os criados no painel: o resultado da
+        // validação não pode depender do banco (spec 2026-11-16).
+        $site['forms'] = $app->config->staticForms();
 
         if (!isset($site['pages']) || !is_array($site['pages'])) {
             $issues[] = 'site.json is missing "pages" object.';
@@ -519,14 +522,40 @@ $commands = [
 
         // Avisos das inscrições; $warnings só nasce mais abaixo.
         $regWarnings = [];
+        // Os formulários do site.json e os templates de formulário passam
+        // pelas mesmas regras: um template É a definição de formulário que
+        // cada formulário criado no painel herda. As diferenças: o template
+        // exige `label` e `partial`, e não aceita `registration.page` (o link
+        // volta para a página de onde a pessoa se inscreveu).
+        $formsToCheck = [];
         foreach (($site['forms'] ?? []) as $form => $def) {
+            $formsToCheck[] = [(string) $form, $def, false];
+        }
+        foreach ((array) ($site['form_templates'] ?? []) as $key => $def) {
+            $formsToCheck[] = [(string) $key, $def, true];
+        }
+        foreach ($formsToCheck as [$form, $def, $isTemplate]) {
+            $where = $isTemplate ? "Form template \"{$form}\"" : "Form \"{$form}\"";
+            if (!is_array($def)) {
+                $issues[] = "{$where} must be an object.";
+                continue;
+            }
+            if ($isTemplate) {
+                foreach (['label', 'partial'] as $key) {
+                    if (!is_string($def[$key] ?? null) || $def[$key] === '') {
+                        $issues[] = "{$where}: '{$key}' is required" . ($key === 'partial'
+                            ? ' (the file in theme/partials/ that renders any form of this template).'
+                            : ' (the template name shown in the panel).');
+                    }
+                }
+            }
             if (!isset($def['fields']) || !is_array($def['fields']) || $def['fields'] === []) {
-                $issues[] = "Form \"{$form}\" is missing a non-empty 'fields' array.";
+                $issues[] = "{$where} is missing a non-empty 'fields' array.";
             }
             $names = [];
             foreach ((array)($def['fields'] ?? []) as $i => $f) {
                 if (!isset($f['name'])) {
-                    $issues[] = "Form \"{$form}\" field #{$i} is missing 'name'.";
+                    $issues[] = "{$where} field #{$i} is missing 'name'.";
                 } else {
                     $names[] = (string) $f['name'];
                 }
@@ -542,7 +571,7 @@ $commands = [
             // runtime a string "true" é truthy e funciona, mas "false" TAMBÉM
             // é truthy — o site guardaria spam achando que desligou.
             if (array_key_exists('keep_spam', $def) && !is_bool($def['keep_spam'])) {
-                $issues[] = "Form \"{$form}\": 'keep_spam' must be a boolean (true/false, unquoted).";
+                $issues[] = "{$where}: 'keep_spam' must be a boolean (true/false, unquoted).";
             }
             foreach (['preview_field', 'preview_subtitle_field'] as $key) {
                 if (!array_key_exists($key, $def)) {
@@ -550,9 +579,9 @@ $commands = [
                 }
                 $preview = $def[$key];
                 if (!is_string($preview) || $preview === '') {
-                    $issues[] = "Form \"{$form}\": '{$key}' must be a non-empty field name.";
+                    $issues[] = "{$where}: '{$key}' must be a non-empty field name.";
                 } elseif (!in_array($preview, $names, true)) {
-                    $issues[] = "Form \"{$form}\": '{$key}' points to \"{$preview}\", which is not a field of this form."
+                    $issues[] = "{$where}: '{$key}' points to \"{$preview}\", which is not a field of this form."
                         . ($names === [] ? '' : ' Available: ' . implode(', ', $names) . '.');
                 }
             }
@@ -574,16 +603,16 @@ $commands = [
                 }
 
                 if (!$wellFormed) {
-                    $issues[] = "Form \"{$form}\": 'steps' must be a list of lists of field names.";
+                    $issues[] = "{$where}: 'steps' must be a list of lists of field names.";
                 } else {
                     $seen = [];
                     foreach ($steps as $i => $stepFields) {
                         foreach ($stepFields as $n) {
                             if (!in_array($n, $names, true)) {
-                                $issues[] = "Form \"{$form}\": step " . ($i + 1) . " names \"{$n}\", which is not a field of this form."
+                                $issues[] = "{$where}: step " . ($i + 1) . " names \"{$n}\", which is not a field of this form."
                                     . ($names === [] ? '' : ' Available: ' . implode(', ', $names) . '.');
                             } elseif (isset($seen[$n])) {
-                                $issues[] = "Form \"{$form}\": field \"{$n}\" appears in more than one step.";
+                                $issues[] = "{$where}: field \"{$n}\" appears in more than one step.";
                             }
                             $seen[$n] = true;
                         }
@@ -593,14 +622,14 @@ $commands = [
                     // "funciona" e perde um campo em silêncio.
                     foreach ($names as $n) {
                         if (!isset($seen[$n])) {
-                            $issues[] = "Form \"{$form}\": field \"{$n}\" is not in any step.";
+                            $issues[] = "{$where}: field \"{$n}\" is not in any step.";
                         }
                     }
                 }
             } elseif (array_key_exists('step_webhook', $def)) {
                 // Sem etapa não há o que disparar por etapa. Mesmo raciocínio
                 // do `repeat_purchase` sem `sellable`.
-                $issues[] = "Form \"{$form}\": 'step_webhook' has no effect without 'steps'.";
+                $issues[] = "{$where}: 'step_webhook' has no effect without 'steps'.";
             }
             // Inscrições. Em runtime um `registration` malformado degrada
             // para formulário comum sem dizer nada (Config::formRegistration),
@@ -608,7 +637,7 @@ $commands = [
             if (array_key_exists('registration', $def)) {
                 $reg = $def['registration'];
                 if (!is_array($reg) || ($reg !== [] && array_is_list($reg))) {
-                    $issues[] = "Form \"{$form}\": 'registration' must be an object.";
+                    $issues[] = "{$where}: 'registration' must be an object.";
                 } else {
                     $fieldDefs = [];
                     foreach ((array) ($def['fields'] ?? []) as $f) {
@@ -617,37 +646,41 @@ $commands = [
                     $available = $names === [] ? '' : ' Available: ' . implode(', ', $names) . '.';
                     $ef = $reg['email_field'] ?? null;
                     if (!is_string($ef) || $ef === '') {
-                        $issues[] = "Form \"{$form}\": registration 'email_field' is required (the name of a required email field)." . $available;
+                        $issues[] = "{$where}: registration 'email_field' is required (the name of a required email field)." . $available;
                     } elseif (!isset($fieldDefs[$ef])) {
-                        $issues[] = "Form \"{$form}\": registration 'email_field' points to \"{$ef}\", which is not a field of this form." . $available;
+                        $issues[] = "{$where}: registration 'email_field' points to \"{$ef}\", which is not a field of this form." . $available;
                     } elseif (($fieldDefs[$ef]['type'] ?? null) !== 'email') {
-                        $issues[] = "Form \"{$form}\": registration 'email_field' \"{$ef}\" must be a field of type \"email\".";
+                        $issues[] = "{$where}: registration 'email_field' \"{$ef}\" must be a field of type \"email\".";
                     } elseif (empty($fieldDefs[$ef]['required'])) {
-                        $issues[] = "Form \"{$form}\": registration 'email_field' \"{$ef}\" must be required (\"required\": true).";
+                        $issues[] = "{$where}: registration 'email_field' \"{$ef}\" must be required (\"required\": true).";
                     }
 
                     $page = $reg['page'] ?? null;
-                    if (!is_string($page) || !str_starts_with($page, '/')) {
-                        $issues[] = "Form \"{$form}\": registration 'page' must start with \"/\" (the theme page that shows the registration).";
+                    if ($isTemplate) {
+                        if (array_key_exists('page', $reg)) {
+                            $issues[] = "{$where}: registration 'page' is not allowed in a form template — each form lives on its own page, and the confirmation link returns to the page the person signed up from.";
+                        }
+                    } elseif (!is_string($page) || !str_starts_with($page, '/')) {
+                        $issues[] = "{$where}: registration 'page' must start with \"/\" (the theme page that shows the registration).";
                     }
 
                     $confirm = true;
                     if (array_key_exists('confirm', $reg)) {
                         if (!is_bool($reg['confirm'])) {
-                            $issues[] = "Form \"{$form}\": registration 'confirm' must be a boolean (true/false, unquoted).";
+                            $issues[] = "{$where}: registration 'confirm' must be a boolean (true/false, unquoted).";
                         } else {
                             $confirm = $reg['confirm'];
                         }
                     }
                     if (array_key_exists('confirm_hours', $reg) && (!is_int($reg['confirm_hours']) || $reg['confirm_hours'] < 1)) {
-                        $issues[] = "Form \"{$form}\": registration 'confirm_hours' must be an integer ≥ 1.";
+                        $issues[] = "{$where}: registration 'confirm_hours' must be an integer ≥ 1.";
                     }
 
                     $folder = 'registration';
                     $folderOk = true;
                     if (array_key_exists('emails', $reg)) {
                         if (!is_string($reg['emails']) || preg_match('/^[a-z0-9_-]+$/', $reg['emails']) !== 1) {
-                            $issues[] = "Form \"{$form}\": registration 'emails' must match [a-z0-9_-]+ (a folder inside theme/emails/).";
+                            $issues[] = "{$where}: registration 'emails' must match [a-z0-9_-]+ (a folder inside theme/emails/).";
                             $folderOk = false;
                         } else {
                             $folder = $reg['emails'];
@@ -660,7 +693,7 @@ $commands = [
                         $required = $confirm ? ['confirm', 'already'] : [];
                         foreach ($required as $tpl) {
                             if (!is_file($rootPath . "/theme/emails/{$folder}/{$tpl}.php")) {
-                                $issues[] = "Form \"{$form}\": registration email template is missing: theme/emails/{$folder}/{$tpl}.php.";
+                                $issues[] = "{$where}: registration email template is missing: theme/emails/{$folder}/{$tpl}.php.";
                             }
                         }
                     }
@@ -671,18 +704,18 @@ $commands = [
                         $okList = is_array($w) && array_is_list($w) && $w !== []
                             && array_reduce($w, fn($ok, $item) => $ok && is_string($item) && $item !== '', true);
                         if (!$okString && !$okList) {
-                            $issues[] = "Form \"{$form}\": registration 'webhook' must be a function name or a list of them.";
+                            $issues[] = "{$where}: registration 'webhook' must be a function name or a list of them.";
                         }
                     }
 
                     if (!empty($def['steps'])) {
-                        $issues[] = "Form \"{$form}\": 'registration' cannot be combined with 'steps'.";
+                        $issues[] = "{$where}: 'registration' cannot be combined with 'steps'.";
                     }
 
                     $known = ['email_field', 'page', 'confirm', 'confirm_hours', 'emails', 'webhook'];
                     foreach (array_keys($reg) as $k) {
                         if (!in_array($k, $known, true)) {
-                            $regWarnings[] = "Form \"{$form}\": unknown key \"{$k}\" inside 'registration' (known: " . implode(', ', $known) . ').';
+                            $regWarnings[] = "{$where}: unknown key \"{$k}\" inside 'registration' (known: " . implode(', ', $known) . ').';
                         }
                     }
                 }
@@ -779,6 +812,11 @@ $commands = [
         // aviso, não erro — o site.json está certo e o resto do site
         // funciona; quem roda a validação num deploy não é barrado por isso.
         $warnings = array_merge(Velk\ThemeTemplates::missing($app->config), $regWarnings);
+
+        // Formulários criados no painel: o que depende do banco.
+        $panelProblems = Velk\Services\PanelFormService::schemaProblems(Velk\Models\PanelForm::rows());
+        $issues = array_merge($issues, $panelProblems['issues']);
+        $warnings = array_merge($warnings, $panelProblems['warnings']);
 
         foreach (($site['options'] ?? []) as $opt => $def) {
             if (!isset($def['fields']) || !is_array($def['fields'])) {
@@ -885,9 +923,19 @@ $commands = [
         // expanded {group} includes, so walk the resolved lists recursively
         // into the nested containers (group/tabs/repeater/flexible).
         $itemTypeKeys = array_keys((array) ($site['item_types'] ?? []));
-        $checkItemTypes = function (array $fields, string $where) use (&$checkItemTypes, &$issues, $itemTypeKeys): void {
+        // `form` fields: `form_template`, when given, must be declared — a typo
+        // would leave the picker empty with no hint why.
+        $formTemplateKeys = array_map('strval', array_keys((array) ($site['form_templates'] ?? [])));
+        $checkItemTypes = function (array $fields, string $where) use (&$checkItemTypes, &$issues, $itemTypeKeys, $formTemplateKeys): void {
             foreach ($fields as $f) {
                 if (!is_array($f)) continue;
+                if (($f['type'] ?? null) === 'form' && array_key_exists('form_template', $f)) {
+                    $ft = $f['form_template'];
+                    $fname = (string) ($f['name'] ?? '?');
+                    if (!is_string($ft) || !in_array($ft, $formTemplateKeys, true)) {
+                        $issues[] = "{$where}: form field \"{$fname}\" references unknown form_template \"" . (is_string($ft) ? $ft : '?') . "\" (not declared in form_templates).";
+                    }
+                }
                 if (($f['type'] ?? null) === 'item') {
                     $it = (string) ($f['item_type'] ?? '');
                     $fname = (string) ($f['name'] ?? '?');
@@ -906,7 +954,14 @@ $commands = [
                 }
             }
         };
-        foreach ($fieldLists as $path => $fields) {
+        // Page templates entram só na checagem de referência (item/form): é
+        // onde o campo `form` mais aparece. A validação estrutural continua
+        // nas mesmas listas de antes.
+        $refLists = $fieldLists;
+        foreach ((array) ($site['page_templates'] ?? []) as $key => $def) {
+            if (is_array($def['fields'] ?? null)) $refLists["Page template \"{$key}\""] = $resolve($def['fields']);
+        }
+        foreach ($refLists as $path => $fields) {
             $checkItemTypes($fields, $path);
         }
 

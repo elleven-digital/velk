@@ -144,6 +144,12 @@ final class App
             ))->run();
         }
 
+        // Step 3b — os formulários criados no painel (tabela `forms`) entram
+        // no mapa de formulários do Config, web e CLI. Depois das migrations
+        // (a tabela pode ter acabado de nascer) e antes de functions.php e dos
+        // roteadores, que já leem formulário por id.
+        $this->config->mergePanelForms(\Velk\Models\PanelForm::rows());
+
         $this->basePath = $this->resolveBasePath();
         $this->request = Request::capture($this->basePath);
         $this->router = new Router();

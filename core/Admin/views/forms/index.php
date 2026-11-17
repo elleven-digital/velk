@@ -4,19 +4,26 @@
  *      `registration`: o formulário tem inscrições, e `submission_count` é
  *      de inscrições confirmadas
  * @var string $type `messages` | `registrations` — qual dos dois índices
+ * @var bool $canCreate há `form_templates` deste tipo: o botão de criar
  */
 $type = $type ?? 'messages';
+$canCreate = $canCreate ?? false;
 ?>
 <div class="page-header">
     <div>
         <h1 class="page-header__title"><?= $type === 'registrations' ? __('forms.registrations_title') : __('forms.title') ?></h1>
         <p class="page-header__subtitle"><?= __('forms.subtitle') ?></p>
     </div>
+    <?php if ($canCreate): ?>
+        <div class="page-header__actions">
+            <a class="button" href="<?= e(admin_url('forms/new') . '?type=' . $type) ?>"><?= __('forms.create_button') ?></a>
+        </div>
+    <?php endif; ?>
 </div>
 
 <?php if (empty($forms)): ?>
     <div class="empty">
-        <?= __('forms.empty') ?>
+        <?= $canCreate ? __('forms.empty_can_create') : __('forms.empty') ?>
     </div>
 <?php else: ?>
     <div class="table-scroll"><table class="table">

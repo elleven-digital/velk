@@ -23,6 +23,9 @@
  *      situação em uso; '' no painel de spam) e `resendable` (id da inscrição
  *      => o "reenviar e-mail" tem o que mandar). Null = formulário comum:
  *      nada de inscrição aparece.
+ * @var array{template:string, counts:array{submissions:int, registrations:int}}|null $panelForm
+ *      formulário criado no painel: o nome do template e o que apagar levaria.
+ *      Null = formulário do site.json, sem renomear nem apagar.
  */
 $label = (string) ($form['label'] ?? $formId);
 // Mesmo default defensivo do $filters mais abaixo: null é um valor válido
@@ -185,6 +188,38 @@ $regDate = static fn(?string $v): string => date('d/m/Y H:i', strtotime((string)
     </form>
     </div>
 </details>
+<?php endif; ?>
+
+<?php if (($panelForm ?? null) !== null): ?>
+<?php
+$pfCounts = $panelForm['counts'];
+$pfConfirm = __('forms.delete_form_confirm', [
+    'submissions' => (string) $pfCounts['submissions'],
+    'registrations' => (string) $pfCounts['registrations'],
+]);
+?>
+<div class="section-header">
+    <h2 class="section-header__title"><?= __('forms.panel_section') ?></h2>
+</div>
+<div class="form" style="max-width:none">
+    <p class="muted"><?= __('forms.panel_template', ['template' => $panelForm['template'], 'id' => $formId]) ?></p>
+    <form method="post" action="<?= e(admin_url('forms/' . $formId . '/rename')) ?>" class="form-row" style="align-items:flex-end">
+        <?= csrf_field() ?>
+        <div class="field">
+            <label class="field__label" for="panel-form-label"><?= __('forms.name_label') ?></label>
+            <div class="field__control">
+                <input class="input" type="text" name="label" id="panel-form-label" value="<?= e($label) ?>" maxlength="255" required>
+            </div>
+        </div>
+        <div class="field">
+            <button class="button button--ghost" type="submit"><?= __('forms.rename') ?></button>
+        </div>
+    </form>
+    <form method="post" action="<?= e(admin_url('forms/' . $formId . '/delete')) ?>" data-confirm="<?= $pfConfirm /* __() já escapa os números */ ?>" style="margin-top:var(--s-4)">
+        <?= csrf_field() ?>
+        <button class="button button--danger" type="submit"><?= __('forms.delete_form') ?></button>
+    </form>
+</div>
 <?php endif; ?>
 
 <div class="section-header">

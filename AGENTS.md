@@ -248,6 +248,7 @@ but often sit next to it in `<head>`.)
 | `flexible` | Like a repeater, but each row picks a layout (named group of fields) from a predefined set. Define `layouts: {key: {label, fields}}` on the field. Each saved row carries `_layout` so the theme can switch on it. Modeled after ACF Pro's Flexible Content. |
 | `link` | Composite link: optional `title` + `url` + an "abrir em nova aba" checkbox. Stored as `{title, url, new_tab}` (or `null` when the URL is blank). The URL is required *semantically* (blank ⇒ empty link), **not** via HTML `required` — so an empty optional link never blocks a page save. URL is stored as typed (allows `mailto:`, `#anchor`, relative; no scheme whitelist — trusted editor input). Render in the theme with `link_tag(field('cta'))`. |
 | `item` | Reference to another item, picked via an inline searchable combobox. Define `item_type` on the field (the target type slug from `item_types`); the menu offers only **published** items of that type. Stored as the target item's **integer id** (or `null` when empty), exactly like `image`. Resolve in the theme with `item(field('produto_destaque'))`, which returns an `Item` (or `null` if missing/deleted). |
+| `form` | A form **created in the panel** from a `form_templates` entry, picked via the same searchable combobox. Optional `form_template` limits the menu to forms of that template. Stored as the form's **string id** (or `null`). Forms declared in `site.json → forms` are not offered — the theme renders those by hand. Render in the theme with `form_render(field('formulario'))`. See [Form templates](#form-templates-forms-created-in-the-panel). |
 | `group` | **Organizational only** — a collapsible box around fields in the admin UI. Define `label` + `fields` array. Starts COLLAPSED by default (same policy as repeater/flexible rows); pass `"open": true` to start expanded. Children are stored FLAT, exactly as if declared outside the group — `field('title')` in the theme works the same whether `title` sits inside a group or not, and removing the group wrapper from site.json later changes nothing about saved data. Works inside repeater/flexible rows too. |
 | `tabs` | **Organizational only** — a tab strip over field sets in the admin UI. Define `tabs: [{label, fields}, ...]`. Same flat-storage contract as `group`: all tabs share the surrounding scope (so two tabs can't both declare a field named `title` — `schema:validate` flags it), and the theme reads values by field name as usual. |
 
@@ -502,6 +503,10 @@ All helpers are in `core/helpers.php` and globally available in templates.
   model, or `null` when empty/missing/deleted. Idiom: `<?php $p = item(field('produto_destaque')); ?>`
   then `<?php if ($p): ?>…<?= e($p->title) ?>…<?php endif; ?>`. Check `$p->status`
   if you want to hide items that are no longer published.
+- `form_render($id)` — render a `form`-field value (the id of a form created in
+  the panel) with its template's `partial`. Renders nothing for an empty id, a
+  deleted form or a `site.json` form. See
+  [Form templates](#form-templates-forms-created-in-the-panel).
 
 ### Manual ordering
 
@@ -2838,6 +2843,95 @@ The queue is not indefinite: a queued entry expires after
 `ClientEvents::TTL_SECONDS` (600 seconds, 10 minutes) and is silently dropped
 past that, never fired. Ample for the POST→redirect bridge this exists for,
 not a promise that survives a thank-you page the visitor is slow to reach.
+
+### Form templates (forms created in the panel)
+
+The client can create pages (`page_templates`) and items in the panel, but a
+form in `forms` exists only if the developer writes it. `form_templates` closes
+that gap: the developer declares a template, and the client creates as many
+forms from it as they need — "Workshop de março", "Workshop de abril" — giving
+**only the name**. Fields, messages and the registration mode come from the
+template; recipients, conversion and (for registrations) seats and period stay
+per form in the panel, as for any form.
+
+```json
+"form_templates": {
+  "inscricao-evento": {
+    "label": "Inscrição em evento",
+    "partial": "forms/inscricao-evento",
+    "subject": "Nova inscrição: {{nome}}",
+    "success_message": "Quase lá! Confira seu e-mail.",
+    "preview_field": "nome",
+    "fields": [
+      { "name": "nome",  "type": "text",  "label": "Nome",   "required": true },
+      { "name": "email", "type": "email", "label": "E-mail", "required": true }
+    ],
+    "registration": { "email_field": "email", "confirm": true }
+  }
+},
+"page_templates": {
+  "evento": {
+    "label": "Página de evento",
+    "file": "page-evento.php",
+    "fields": [
+      { "name": "formulario", "type": "form", "label": "Formulário", "form_template": "inscricao-evento" }
+    ]
+  }
+}
+```
+
+- A template takes **every key a form in `forms` takes** (`fields`, `subject`,
+  `success_message`, `preview_field`, `preview_subtitle_field`, `steps`,
+  `step_webhook`, `webhook`, `keep_spam`, `registration`), plus two required
+  ones: `label` (the template's name in the panel) and `partial` (the file in
+  `theme/partials/` that renders **any** form of this template).
+- `registration.page` is **not allowed** in a template. Each form lives on a
+  page the client created, and the same form may sit on several pages, so the
+  confirmation link returns to **the page the person signed up from** (the
+  stored `referer`, same host only, path only, no query). Without it, the
+  link goes to the home page in the registration's language.
+- The panel shows **"+ Criar formulário"** on the forms index tab of the
+  template's type (Formulários or Inscrições). The tab and its sidebar group
+  show up as soon as a template of that type exists, even with no form yet.
+- The form's **id** comes from the name (`slugify()`, at most 100 characters)
+  and **never changes**, not even when the form is renamed. It gets `-2`,
+  `-3`… when the slug is taken: by a `site.json` form, by another panel form,
+  by any id that still has data (`form_submissions`, `registrations`,
+  `form_settings`, `registration_settings`, `form_recipients`), or by a
+  reserved route name (`new`, `create`). A new form never inherits someone
+  else's submissions, registrations or links.
+- **Deleting** a panel form (on its screen; the confirmation shows the counts)
+  removes the form, all its submissions or registrations with their files,
+  its settings and recipients. No webhook, no e-mail. Pages pointing at it
+  simply stop rendering it. With no data left, the id is **free again**: a
+  new form with the same name gets the same id, and a page that still points
+  at it starts rendering the new form. `site.json` forms can't be renamed or deleted in
+  the panel.
+- The theme renders the form with `form_render($id)`, which includes the
+  template's `partial` with `$form_id` (string) and `$form` (the definition,
+  with the client's name as `label`). Inside the partial, use the usual
+  helpers with `$form_id`: `form_url($form_id)`, `form_status($form_id)`,
+  `registration($form_id)`, `registration_state($form_id)`. An empty id, a
+  deleted form or a `site.json` form renders nothing.
+
+```php
+<?php // theme/templates/page-evento.php
+form_render(field('formulario'));
+```
+
+How it works: the table `forms` holds only `id`, `template` and `label`. On
+boot, `Config::mergePanelForms()` merges each row into `site['forms']` as
+"the template definition + this name", so submit, panel, registrations, CSV
+export, CLI and sidebar see a panel form exactly like a `site.json` one.
+`Config::staticForms()` still returns only the `site.json` forms.
+
+`schema:validate` checks each template with the form rules (plus `label`,
+`partial` and the `page` ban), a missing partial (warning), and a `form`
+field whose `form_template` isn't declared. It also reads the database: a
+`site.json` form whose id is already a panel form's is an **error** (their
+data would mix — rename the `site.json` one), and a panel form whose template
+was removed from `site.json` is a **warning** (it is hidden from the panel and
+the site; its data stays in the database).
 
 ## Messages: the engine returns codes, the theme writes the words
 

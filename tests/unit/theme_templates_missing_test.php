@@ -79,3 +79,28 @@ test('templates: página sem template usa page.php — sem ele, é apontada', fu
     check_same(1, count($p), implode(' | ', $p));
     check(str_contains($p[0], 'Page "sobre"') && str_contains($p[0], 'page.php'), $p[0]);
 });
+
+test('form_templates: partial ausente é acusado; presente, não', function () {
+    $theme = sys_get_temp_dir() . '/velk_ttm_' . bin2hex(random_bytes(4));
+    mkdir($theme . '/templates', 0777, true);
+    mkdir($theme . '/partials/forms', 0777, true);
+    file_put_contents($theme . '/templates/page.php', '');
+    file_put_contents($theme . '/partials/forms/ok.php', '');
+    $config = (new ReflectionClass(Config::class))->newInstanceWithoutConstructor();
+    (new ReflectionProperty(Config::class, 'env'))->setValue($config, ['paths' => ['theme' => $theme]]);
+    (new ReflectionProperty(Config::class, 'site'))->setValue($config, ['form_templates' => [
+        'bom' => ['label' => 'Bom', 'partial' => 'forms/ok'],
+        'ruim' => ['label' => 'Ruim', 'partial' => 'forms/nao-existe.php'],
+    ]]);
+    try {
+        $problems = ThemeTemplates::missing($config);
+    } finally {
+        unlink($theme . '/templates/page.php');
+        unlink($theme . '/partials/forms/ok.php');
+        rmdir($theme . '/partials/forms');
+        rmdir($theme . '/partials');
+        rmdir($theme . '/templates');
+        rmdir($theme);
+    }
+    check_same(['Form template "ruim": partials/forms/nao-existe.php not found.'], $problems);
+});

@@ -212,7 +212,13 @@ $icon = function (string $name): string {
                     </div>
                 <?php endif; ?>
 
-                <?php if (!empty($formsList)): ?>
+                <?php
+                // Um template de um tipo também abre o grupo dele, mesmo sem
+                // formulário: é por ali que o cliente cria o primeiro.
+                $hasMessageTemplates = \Velk\Services\PanelFormService::templatesOfType('messages') !== [];
+                $hasRegistrationTemplates = \Velk\Services\PanelFormService::templatesOfType('registrations') !== [];
+                ?>
+                <?php if (!empty($formsList) || $hasMessageTemplates || $hasRegistrationTemplates): ?>
                     <?php
                     // Dois grupos: formulários de mensagem (contato, orçamento) e
                     // formulários de inscrição (`registration`). Cada um com a
@@ -223,14 +229,14 @@ $icon = function (string $name): string {
                     $formsOnIndex = $isExact(admin_url('forms'));
                     $formsIndexType = \Velk\Admin\Controllers\FormController::indexType(
                         (string) ($_GET['type'] ?? ''),
-                        $messageForms !== [],
-                        $registrationForms !== []
+                        $messageForms !== [] || $hasMessageTemplates,
+                        $registrationForms !== [] || $hasRegistrationTemplates
                     );
                     $formGroups = [];
-                    if ($messageForms !== []) {
+                    if ($messageForms !== [] || $hasMessageTemplates) {
                         $formGroups[] = ['type' => 'messages', 'label' => __('nav.forms_messages'), 'icon' => 'inbox', 'url' => admin_url('forms'), 'forms' => $messageForms];
                     }
-                    if ($registrationForms !== []) {
+                    if ($registrationForms !== [] || $hasRegistrationTemplates) {
                         $formGroups[] = ['type' => 'registrations', 'label' => __('nav.forms_registrations'), 'icon' => 'ticket', 'url' => admin_url('forms') . '?type=registrations', 'forms' => $registrationForms];
                     }
                     ?>

@@ -39,6 +39,18 @@ final class ThemeTemplates
         foreach ((array) $config->site('page_templates') as $key => $tpl) {
             if (is_array($tpl) && isset($tpl['file'])) $check("Page template \"{$key}\"", $tpl['file'], 'page.php');
         }
+        // O partial de um template de formulário não tem reserva: sem ele,
+        // `form_render()` não teria o que desenhar e a página ficaria sem o
+        // formulário.
+        $partials = $config->path('theme') . '/partials';
+        foreach ((array) $config->site('form_templates') as $key => $tpl) {
+            $partial = is_array($tpl) ? ($tpl['partial'] ?? null) : null;
+            if (!is_string($partial) || $partial === '') continue;
+            $file = ltrim($withExt($partial), '/');
+            if (!is_file($partials . '/' . $file)) {
+                $problems[] = "Form template \"{$key}\": partials/{$file} not found.";
+            }
+        }
         foreach (['item_types' => ['Item type', 'single.php'], 'taxonomies' => ['Taxonomy', 'taxonomy.php']] as $section => [$label, $fallback]) {
             foreach ((array) $config->site($section) as $key => $def) {
                 if (!is_array($def) || ($def['has_page'] ?? true) === false) continue;

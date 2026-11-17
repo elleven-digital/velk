@@ -230,6 +230,7 @@ final class FieldRenderer
             'flexible' => self::renderFlexible($inputName, $inputId, $value, $field),
             'link' => self::renderLink($inputName, $inputId, $value, $field),
             'item' => self::renderItemField($inputName, $inputId, $value, $field),
+            'form' => self::renderFormField($inputName, $inputId, $value, $field),
             default => self::renderInput('text', $inputName, $inputId, $value, $field),
         };
 
@@ -317,6 +318,7 @@ final class FieldRenderer
                 'gallery' => self::collectGallery($raw),
                 'link' => self::collectLink($raw),
                 'item' => self::collectItem($raw),
+                'form' => is_string($raw) && $raw !== '' ? $raw : null,
                 // Os demais tipos guardam um valor só (texto, mídia, data,
                 // opção): uma lista ali é dado de outro tipo — o campo de um
                 // bloco que era repetidor e virou texto — e chega vazia.
@@ -1297,17 +1299,88 @@ final class FieldRenderer
         $options = $itemType !== '' ? \Velk\Models\Item::listAdmin($itemType, 'published') : [];
         usort($options, fn($a, $b) => strcasecmp($a->title, $b->title));
 
+        return self::renderPicker(
+            $name,
+            $id,
+            $validId > 0 ? (string) $validId : '',
+            $selectedTitle,
+            array_map(static fn($o): array => [(string) $o->id, (string) $o->title], $options),
+            __('fields.item_empty'),
+            __('fields.item_search_placeholder')
+        );
+    }
+
+    /**
+     * Form — seletor de um formulário criado no painel (spec 2026-11-16).
+     * Guarda o id (string). `form_template` opcional restringe a lista aos
+     * formulários daquele template. Os do site.json ficam de fora: não têm
+     * `partial`, e o tema já os desenha à mão.
+     *
+     * Valor que não é formulário do painel (apagado) ou é de outro template
+     * aparece vazio, a mesma regra do `item`: não reenvia um id pendurado.
+     */
+    private static function renderFormField(string $name, string $id, mixed $value, array $field): string
+    {
+        $template = isset($field['form_template']) && is_string($field['form_template']) && $field['form_template'] !== ''
+            ? $field['form_template']
+            : null;
+        $forms = \Velk\Models\PanelForm::all($template);
+
+        $selected = '';
+        $selectedTitle = '';
+        $options = [];
+        $config = \Velk\App::instance()->config;
+        foreach ($forms as $form) {
+            // Só o que está no mapa: template removido do site.json ou id
+            // tomado por um formulário do site.json não desenham nada no site,
+            // então também não podem ser escolhidos aqui.
+            if ($config->panelFormTemplate($form->id) === null) {
+                continue;
+            }
+            $options[] = [$form->id, $form->label];
+            if (is_string($value) && $value === $form->id) {
+                $selected = $form->id;
+                $selectedTitle = $form->label;
+            }
+        }
+
+        return self::renderPicker(
+            $name,
+            $id,
+            $selected,
+            $selectedTitle,
+            $options,
+            __('fields.form_empty'),
+            __('fields.form_search_placeholder')
+        );
+    }
+
+    /**
+     * A combobox com busca do `item` e do `form`: o mesmo HTML e o mesmo JS
+     * (initItemField), que só leem `data-id` e `data-title`.
+     *
+     * @param list<array{0:string,1:string}> $options [id, título], já ordenados
+     */
+    private static function renderPicker(
+        string $name,
+        string $id,
+        string $selectedValue,
+        string $selectedTitle,
+        array $options,
+        string $emptyText,
+        string $placeholder
+    ): string {
         $optionsHtml = '';
-        foreach ($options as $opt) {
+        foreach ($options as [$optId, $optTitle]) {
             $optionsHtml .= sprintf(
-                '<button type="button" class="item-field__option" data-id="%d" data-title="%s">%s</button>',
-                $opt->id,
-                e($opt->title),
-                e($opt->title)
+                '<button type="button" class="item-field__option" data-id="%s" data-title="%s">%s</button>',
+                e($optId),
+                e($optTitle),
+                e($optTitle)
             );
         }
         if ($optionsHtml === '') {
-            $optionsHtml = '<p class="item-field__empty">' . e(__('fields.item_empty')) . '</p>';
+            $optionsHtml = '<p class="item-field__empty">' . e($emptyText) . '</p>';
         }
 
         return sprintf(
@@ -1319,10 +1392,10 @@ final class FieldRenderer
             </div>',
             e($name),
             e($id),
-            e((string) ($validId > 0 ? $validId : '')),
+            e($selectedValue),
             e($selectedTitle),
-            e(__('fields.item_search_placeholder')),
-            $validId > 0 ? '' : ' hidden',
+            e($placeholder),
+            $selectedValue !== '' ? '' : ' hidden',
             e(__('fields.item_clear')),
             $optionsHtml
         );

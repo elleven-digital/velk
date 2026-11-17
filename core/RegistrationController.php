@@ -88,7 +88,7 @@ final class RegistrationController
         $tokens[$r->formId] = $token;
         $app->session->put(self::TOKENS_KEY, $tokens);
 
-        return Response::redirect(url($reg['page'], $r->locale));
+        return Response::redirect(self::pageUrl($r, $reg, $request));
     }
 
     /**
@@ -108,7 +108,7 @@ final class RegistrationController
         $app = App::instance();
         $formId = (string) ($request->post['form'] ?? '');
         $reg = $formId === '' ? null : $app->config->formRegistration($formId);
-        $back = $request->refererSameHost() ?? ($reg !== null ? url($reg['page']) : base_path() . '/');
+        $back = $request->refererSameHost() ?? ($reg !== null && $reg['page'] !== null ? url($reg['page']) : base_path() . '/');
 
         if (!$app->session->verifyCsrf((string) ($request->post['_csrf'] ?? ''))) {
             return $this->respond($request, $back, 'session_expired');
@@ -128,7 +128,7 @@ final class RegistrationController
         $token = self::sessionTokens($app->session)[$formId];
         // Com a inscrição em mãos, o fallback é a página no idioma dela —
         // o mesmo destino do link.
-        $back = $request->refererSameHost() ?? url($reg['page'], $r->locale);
+        $back = $request->refererSameHost() ?? self::pageUrl($r, $reg, $request);
 
         if ($action === 'confirm') {
             $result = RegistrationService::confirm($r, RegistrationService::BY_VISITOR, $token);
@@ -196,6 +196,40 @@ final class RegistrationController
      *
      * @return array{email_field:string,page:string,confirm:bool,confirm_hours:int,emails:string,webhook:mixed}|null
      */
+    /**
+     * A página da inscrição: para onde o link do e-mail leva, e o retorno de
+     * reserva dos botões.
+     *
+     * Formulário do site.json: `registration.page`, no idioma da inscrição.
+     * Formulário criado no painel não tem página fixa — o mesmo formulário
+     * pode estar em várias páginas do cliente —, então volta para a página de
+     * onde a pessoa se inscreveu: o `referer` gravado no envio, só se for do
+     * mesmo host e só o caminho (sem query, que pode trazer UTM ou lixo, nem
+     * fragmento). O caminho já vem com o prefixo de idioma e de subdiretório.
+     * Sem isso, a home no idioma da inscrição.
+     *
+     * @param array{page:?string} $reg
+     */
+    private static function pageUrl(Registration $r, array $reg, Request $request): string
+    {
+        if ($reg['page'] !== null) {
+            return url($reg['page'], $r->locale);
+        }
+        $referer = (string) $r->referer;
+        $refHost = parse_url($referer, PHP_URL_HOST);
+        $ownHost = (string) ($request->server['HTTP_HOST'] ?? '');
+        $norm = static fn(string $h): string => strtolower(preg_replace('/:\d+$/', '', $h) ?? $h);
+        $path = parse_url($referer, PHP_URL_PATH);
+        if (is_string($refHost) && $refHost !== '' && $ownHost !== '' && $norm($refHost) === $norm($ownHost)
+            && is_string($path) && str_starts_with($path, '/')
+            // `//host` e `/\host` o navegador lê como OUTRO host: o Referer
+            // vem do visitante, e o link sai num e-mail legítimo do site.
+            && preg_match('#^/[/\\\\]#', $path) !== 1) {
+            return $path;
+        }
+        return url('/', $r->locale);
+    }
+
     private static function registrationConfig(Registration $r): ?array
     {
         return App::instance()->config->formRegistration($r->formId);

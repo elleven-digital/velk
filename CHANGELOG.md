@@ -5,14 +5,28 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## Unreleased
 
-> **One database migration** (two new tables, `registrations` and
-> `registration_settings`; applied on the first web request, or by
+> **Two database migrations** (three new tables, `registrations`,
+> `registration_settings` and `forms`; applied on the first web request, or by
 > `./bin/velk migrate`). **Nothing to change in `site.json` or the theme** for
 > a site that doesn't use it: a form without `registration` behaves exactly
 > as before.
 
 ### Added
 
+- **Form templates: the client creates forms in the panel.** Declare
+  `form_templates` in `site.json` (the same keys as a form, plus `label` and
+  `partial`) and the forms index gets a **"+ Criar formulário"** button: the
+  client gives only the name, and fields, messages and the registration mode
+  come from the template. A new page field, **`form`**, picks one of those
+  forms (optionally only from one template), and the theme renders it with
+  **`form_render(field('formulario'))`**, which includes the template's
+  partial. Panel forms work like `site.json` forms everywhere — submissions,
+  registrations, recipients, conversion, CSV, CLI, sidebar. The id comes from
+  the name and never changes; a form can be renamed, or deleted with
+  everything in it. A registration form created this way sends the
+  confirmation link back to the page the person signed up from.
+  `schema:validate` checks the templates, the `form` fields and the clashes
+  with the database.
 - **Registrations: a form that gives out seats.** Add a `registration` block
   to a form in `site.json` (`email_field`, `page`, and optionally `confirm`,
   `confirm_hours`, `emails`, `webhook`) and the form collects registrations

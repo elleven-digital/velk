@@ -10,6 +10,13 @@ final class Config
     private array $site;
     private string $rootPath;
     private bool $themeInstalled = false;
+    /**
+     * Os `forms` do site.json ANTES da fusão com os formulários do painel.
+     * Null até a fusão rodar: enquanto ela não roda, `site['forms']` é o
+     * próprio site.json (e é o caso dos testes que montam o Config por
+     * reflexão, sem construtor).
+     */
+    private ?array $staticForms = null;
 
     public function __construct(string $rootPath)
     {
@@ -123,6 +130,74 @@ final class Config
     public function pageTemplate(string $key): ?array
     {
         return $this->site['page_templates'][$key] ?? null;
+    }
+
+    /**
+     * Templates de formulário: `form_templates` no site.json. Cada entrada
+     * aceita as mesmas chaves de um formulário em `forms`, mais `label` (o
+     * nome do template no painel) e `partial` (o arquivo em theme/partials/
+     * que desenha qualquer formulário daquele template).
+     */
+    public function formTemplates(): array
+    {
+        return (array) ($this->site['form_templates'] ?? []);
+    }
+
+    public function formTemplate(string $key): ?array
+    {
+        $tpl = $this->site['form_templates'][$key] ?? null;
+        return is_array($tpl) ? $tpl : null;
+    }
+
+    /**
+     * Os `forms` do site.json, sem os criados no painel. É o que o
+     * `schema:validate` valida: o resultado dele não pode depender do banco,
+     * e formulário de template não tem `registration.page`.
+     */
+    public function staticForms(): array
+    {
+        return $this->staticForms ?? (array) ($this->site['forms'] ?? []);
+    }
+
+    /**
+     * Junta os formulários criados no painel (linhas da tabela `forms`) ao
+     * `site['forms']`. Cada um vira a definição do template, sem `label` e
+     * `partial`, mais o nome dado pelo cliente e `_template`.
+     *
+     * Fundir aqui, e não em cada leitura, é o que deixa envio, painel,
+     * inscrições, CSV, CLI e menu enxergarem o formulário sem nenhum caminho
+     * especial: todos já leem formulário por id a partir do Config.
+     *
+     * Id que já existe no site.json fica de fora: o do site.json vence (o
+     * `schema:validate` acusa o conflito). Template que sumiu do site.json
+     * também: sem definição não há formulário — os registros continuam no
+     * banco, só não aparecem.
+     *
+     * @param list<array{id:string,template:string,label:string}> $rows
+     */
+    public function mergePanelForms(array $rows): void
+    {
+        $static = $this->staticForms();
+        $this->staticForms = $static;
+        $forms = $static;
+        foreach ($rows as $row) {
+            $id = (string) ($row['id'] ?? '');
+            $key = (string) ($row['template'] ?? '');
+            $tpl = $this->formTemplate($key);
+            if ($id === '' || $tpl === null || array_key_exists($id, $static)) {
+                continue;
+            }
+            unset($tpl['label'], $tpl['partial']);
+            $forms[$id] = $tpl + ['label' => (string) ($row['label'] ?? ''), '_template' => $key];
+        }
+        $this->site['forms'] = $forms;
+    }
+
+    /** O template de um formulário criado no painel; null para os do site.json. */
+    public function panelFormTemplate(string $id): ?string
+    {
+        $tpl = $this->site['forms'][$id]['_template'] ?? null;
+        return is_string($tpl) && $tpl !== '' ? $tpl : null;
     }
 
     public function itemTypes(): array
@@ -792,7 +867,7 @@ final class Config
      * A v1 proíbe `registration` junto com `steps` (o lead em etapas não
      * tem e-mail confirmado até o fim), então a combinação também é null.
      *
-     * @return array{email_field:string,page:string,confirm:bool,confirm_hours:int,emails:string,webhook:mixed}|null
+     * @return array{email_field:string,page:?string,confirm:bool,confirm_hours:int,emails:string,webhook:mixed}|null
      */
     public function formRegistration(string $formId): ?array
     {
@@ -812,7 +887,7 @@ final class Config
         return $reg;
     }
 
-    /** @param array<string,mixed> $form @return array{email_field:string,page:string,confirm:bool,confirm_hours:int,emails:string,webhook:mixed}|null */
+    /** @param array<string,mixed> $form @return array{email_field:string,page:?string,confirm:bool,confirm_hours:int,emails:string,webhook:mixed}|null */
     private function registrationOrNull(array $form): ?array
     {
         $raw = $form['registration'];
@@ -835,8 +910,12 @@ final class Config
             return null;
         }
 
+        // Formulário de template não tem `page`: cada um mora numa página
+        // criada pelo cliente, e o link de confirmação volta para a página de
+        // onde a pessoa se inscreveu (RegistrationController::pageUrl()).
         $page = $raw['page'] ?? null;
-        if (!is_string($page) || !str_starts_with($page, '/')) {
+        $templateWithoutPage = $page === null && isset($form['_template']);
+        if (!$templateWithoutPage && (!is_string($page) || !str_starts_with($page, '/'))) {
             return null;
         }
 

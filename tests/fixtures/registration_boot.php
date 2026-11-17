@@ -39,8 +39,9 @@ if (!function_exists('reg_boot')) {
     /**
      * @param array<string,mixed> $registration  sobrescreve `forms.workshop.registration`
      * @param array<string,mixed> $extra         chaves extras de `forms.workshop`
+     * @param array<string,mixed> $site          chaves extras na raiz do site (ex.: `form_templates`)
      */
-    function reg_boot(array $registration = [], array $extra = []): App
+    function reg_boot(array $registration = [], array $extra = [], array $site = []): App
     {
         // Estado global de cada teste: relógio real e caixa de e-mails vazia.
         // Um teste que precisa de hora fixa chama reg_now() depois do boot.
@@ -88,7 +89,7 @@ if (!function_exists('reg_boot')) {
 
         $config = (new ReflectionClass(Config::class))->newInstanceWithoutConstructor();
         (new ReflectionProperty(Config::class, 'env'))->setValue($config, ['paths' => ['theme' => $theme]]);
-        (new ReflectionProperty(Config::class, 'site'))->setValue($config, [
+        (new ReflectionProperty(Config::class, 'site'))->setValue($config, $site + [
             'forms' => ['workshop' => $form],
             'i18n' => ['enabled' => false, 'default' => 'pt-BR'],
         ]);
@@ -125,6 +126,12 @@ if (!function_exists('reg_boot')) {
             updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
             UNIQUE (form_id, identity_key, active),
             UNIQUE (token_hash)
+        )");
+        // Formulários criados no painel (`2026_11_16_000002_forms.php`).
+        $pdo->exec("CREATE TABLE forms (
+            id TEXT NOT NULL PRIMARY KEY, template TEXT NOT NULL, label TEXT NOT NULL,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         )");
         $pdo->exec("CREATE TABLE registration_settings (
             form_id TEXT NOT NULL PRIMARY KEY,

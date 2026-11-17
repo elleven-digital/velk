@@ -151,7 +151,12 @@ final class AdminRouter
         $router->post($prefix . '/translations/{id}/delete', [ThemeStringController::class, 'delete']);
 
         $router->get($prefix . '/forms', [FormController::class, 'index']);
+        // Antes de /forms/{id}: `new` é id reservado (PanelForm::RESERVED_IDS).
+        $router->get($prefix . '/forms/new', [FormController::class, 'createForm']);
+        $router->post($prefix . '/forms/new', [FormController::class, 'storeForm']);
         $router->get($prefix . '/forms/{id}', [FormController::class, 'show']);
+        $router->post($prefix . '/forms/{id}/rename', [FormController::class, 'renameForm']);
+        $router->post($prefix . '/forms/{id}/delete', [FormController::class, 'deleteForm']);
         $router->get($prefix . '/forms/{id}/export', [FormController::class, 'export']);
         $router->post($prefix . '/forms/{id}/conversion', [FormController::class, 'saveConversion']);
         $router->post($prefix . '/forms/{id}/recipients', [FormController::class, 'addRecipient']);

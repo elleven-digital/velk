@@ -357,6 +357,42 @@ if (!function_exists('item')) {
     }
 }
 
+if (!function_exists('form_render')) {
+    /**
+     * Desenha um formulário criado no painel: o valor de um campo `form` (o
+     * id) vira o `partial` do template dele, com `$form_id` (string) e
+     * `$form` (a definição já com o nome dado pelo cliente).
+     *
+     * Id vazio, inexistente (formulário apagado) ou de formulário do
+     * site.json não desenha nada — este último o tema já desenha à mão, como
+     * sempre fez. Assim a página que apontava para um formulário apagado
+     * simplesmente fica sem ele.
+     */
+    function form_render(mixed $id): void
+    {
+        if (!is_string($id) || $id === '') {
+            return;
+        }
+        $config = App::instance()->config;
+        $key = $config->panelFormTemplate($id);
+        $partial = $key === null ? null : ($config->formTemplate($key)['partial'] ?? null);
+        if (!is_string($partial) || $partial === '') {
+            return;
+        }
+        // Partial ausente no tema: a página do cliente fica sem o formulário,
+        // mas não cai inteira. O `schema:validate` aponta o arquivo que falta.
+        $file = $config->path('theme') . '/partials/' . ltrim($partial, '/');
+        if (!str_ends_with($file, '.php')) {
+            $file .= '.php';
+        }
+        if (!is_file($file)) {
+            error_log("[velk] form_templates.{$key}.partial not found: {$partial} (form \"{$id}\").");
+            return;
+        }
+        partial($partial, ['form_id' => $id, 'form' => (array) $config->site('forms.' . $id)]);
+    }
+}
+
 if (!function_exists('link_tag')) {
     /**
      * Renderiza um campo `link` (do FieldRenderer) como uma tag <a> segura.

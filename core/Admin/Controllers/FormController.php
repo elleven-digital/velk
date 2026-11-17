@@ -13,7 +13,9 @@ use Velk\Request;
 use Velk\Response;
 use Velk\Services\FormCsv;
 use Velk\Services\FormUploadService;
+use Velk\Services\PanelFormService;
 use Velk\Services\RegistrationService;
+use Velk\Models\PanelForm;
 
 final class FormController extends Controller
 {
@@ -41,7 +43,10 @@ final class FormController extends Controller
 
         // Dois índices na mesma rota: formulários de mensagem (padrão) e, com
         // `?type=registrations`, os de inscrição — os dois grupos do menu.
-        $hasMessages = $hasRegistrations = false;
+        // Um template daquele tipo também conta: é por esta aba, mesmo vazia,
+        // que o cliente cria o primeiro formulário dele.
+        $hasMessages = PanelFormService::templatesOfType('messages') !== [];
+        $hasRegistrations = PanelFormService::templatesOfType('registrations') !== [];
         foreach ($stats as $st) {
             if ($st['registration']) {
                 $hasRegistrations = true;
@@ -55,6 +60,7 @@ final class FormController extends Controller
         return $this->render('forms/index', [
             'forms' => $stats,
             'type'  => $type,
+            'canCreate' => PanelFormService::templatesOfType($type) !== [],
         ]);
     }
 
@@ -222,9 +228,17 @@ final class FormController extends Controller
             ];
         }
 
+        // Formulário criado no painel: o template, e o que apagar levaria.
+        $panelTemplate = $this->app->config->panelFormTemplate($id);
+        $panelForm = $panelTemplate === null ? null : [
+            'template' => (string) ($this->app->config->formTemplate($panelTemplate)['label'] ?? $panelTemplate),
+            'counts' => PanelFormService::counts($id),
+        ];
+
         return $this->render('forms/show', [
             'formId'      => $id,
             'form'        => $form,
+            'panelForm'   => $panelForm,
             'settings'    => FormSettings::forForm($id),
             'recipients'  => FormRecipient::forForm($id),
             'leads'       => $leads,
@@ -379,6 +393,129 @@ final class FormController extends Controller
      * that — FormSettings::save() walks its own whitelist, so an extra key
      * in the POST is never read rather than merely rejected.
      */
+    /**
+     * `GET /forms/new?type=messages|registrations` — criar um formulário a
+     * partir de um template daquele tipo. O cliente dá só o nome (spec
+     * 2026-11-16, opção A): campos, mensagens e inscrição vêm do template.
+     */
+    public function createForm(Request $request, array $params = []): Response
+    {
+        $auth = $this->requireAuth($request);
+        if ($auth !== null) return $auth;
+
+        $type = ($request->query['type'] ?? '') === 'registrations' ? 'registrations' : 'messages';
+        $templates = PanelFormService::templatesOfType($type);
+        if ($templates === []) {
+            return Response::notFound(__('forms.error_no_templates'));
+        }
+        return $this->renderCreate($type, $templates, ['label' => '', 'template' => (string) array_key_first($templates)], []);
+    }
+
+    /** `POST /forms/new?type=…` — grava e leva para a tela do formulário. */
+    public function storeForm(Request $request, array $params = []): Response
+    {
+        $auth = $this->requireAuth($request);
+        if ($auth !== null) return $auth;
+        $csrf = $this->verifyCsrfOrFail($request);
+        if ($csrf !== null) return $csrf;
+
+        $type = ($request->query['type'] ?? '') === 'registrations' ? 'registrations' : 'messages';
+        $templates = PanelFormService::templatesOfType($type);
+        if ($templates === []) {
+            return Response::notFound(__('forms.error_no_templates'));
+        }
+
+        $values = [
+            'label' => trim((string) ($request->post['label'] ?? '')),
+            'template' => (string) ($request->post['template'] ?? ''),
+        ];
+        $errors = [];
+        if ($values['label'] === '') {
+            $errors['label'] = __('forms.error_name_required');
+        } elseif (mb_strlen($values['label']) > 255) {
+            $errors['label'] = __('forms.error_name_too_long');
+        }
+        // Só um template do tipo da aba: a aba decide se é inscrição.
+        if (!isset($templates[$values['template']])) {
+            $errors['template'] = __('forms.error_invalid_template');
+        }
+        if ($errors !== []) {
+            return $this->renderCreate($type, $templates, $values, $errors);
+        }
+
+        $form = PanelForm::create($values['template'], $values['label']);
+        $this->app->session->flash('success', __('forms.flash_created'));
+        return Response::redirect(admin_url('forms/' . $form->id));
+    }
+
+    /** `POST /forms/{id}/rename` — o nome muda; o id nunca. */
+    public function renameForm(Request $request, array $params): Response
+    {
+        $auth = $this->requireAuth($request);
+        if ($auth !== null) return $auth;
+        $csrf = $this->verifyCsrfOrFail($request);
+        if ($csrf !== null) return $csrf;
+
+        $form = $this->panelFormFromRoute($params);
+        if ($form === null) {
+            return Response::notFound(__('forms.error_not_found'));
+        }
+        $label = trim((string) ($request->post['label'] ?? ''));
+        if ($label === '' || mb_strlen($label) > 255) {
+            $this->app->session->flash('error', $label === '' ? __('forms.error_name_required') : __('forms.error_name_too_long'));
+        } else {
+            $form->rename($label);
+            $this->app->session->flash('success', __('forms.flash_renamed'));
+        }
+        return Response::redirect(admin_url('forms/' . $form->id));
+    }
+
+    /**
+     * `POST /forms/{id}/delete` — apaga o formulário e tudo dele (decisão do
+     * usuário na spec 2026-11-16). A confirmação na tela mostra os números.
+     */
+    public function deleteForm(Request $request, array $params): Response
+    {
+        $auth = $this->requireAuth($request);
+        if ($auth !== null) return $auth;
+        $csrf = $this->verifyCsrfOrFail($request);
+        if ($csrf !== null) return $csrf;
+
+        $form = $this->panelFormFromRoute($params);
+        if ($form === null) {
+            return Response::notFound(__('forms.error_not_found'));
+        }
+        $type = PanelFormService::templateIsRegistration($form->template) ? 'registrations' : 'messages';
+        PanelFormService::delete($form->id);
+        $this->app->session->flash('success', __('forms.flash_form_deleted'));
+        return Response::redirect(admin_url('forms') . ($type === 'registrations' ? '?type=registrations' : ''));
+    }
+
+    /**
+     * O formulário do painel da rota. Null para os do site.json (que não se
+     * renomeiam nem se apagam pelo painel) e para os que não estão no mapa
+     * — inclusive o de template removido, que o painel não mostra.
+     */
+    private function panelFormFromRoute(array $params): ?PanelForm
+    {
+        $id = (string) ($params['id'] ?? '');
+        if ($this->app->config->panelFormTemplate($id) === null) {
+            return null;
+        }
+        return PanelForm::find($id);
+    }
+
+    /** @param array<string,array> $templates @param array{label:string,template:string} $values */
+    private function renderCreate(string $type, array $templates, array $values, array $errors): Response
+    {
+        return $this->render('forms/create', [
+            'type' => $type,
+            'templates' => $templates,
+            'values' => $values,
+            'errors' => $errors,
+        ]);
+    }
+
     public function saveConversion(Request $request, array $params): Response
     {
         $auth = $this->requireAuth($request);
