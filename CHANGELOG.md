@@ -3,7 +3,7 @@
 All notable changes to Velk are documented in this file. Format loosely
 follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
-## Unreleased
+## v3.11.0 - 2026-11-18
 
 > **Two database migrations** (three new tables, `registrations`,
 > `registration_settings` and `forms`; applied on the first web request, or by
