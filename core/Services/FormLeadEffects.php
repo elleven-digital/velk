@@ -156,8 +156,7 @@ final class FormLeadEffects
         // (antes era "[Velk webhook] form=<id> fn=<name>: ..." — mesma
         // informação, na mesma ordem, só o fechamento do colchete se
         // deslocou pra depois de "form=<id>", já que o dispatcher é
-        // genérico e sempre fecha o colchete logo antes de "fn=" — ver
-        // task-1-report.md).
+        // genérico e sempre fecha o colchete logo antes de "fn=").
         WebhookDispatcher::dispatch($webhook, "Velk webhook form={$formId}", [$formId, $values, $context]);
     }
 

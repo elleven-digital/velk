@@ -8,7 +8,7 @@ use Velk\App;
 use Velk\Models\Item;
 
 /**
- * Ações em massa na lista de itens do painel (spec 2026-11-17): mudar o
+ * Ações em massa na lista de itens do painel (AGENTS.md, "Bulk actions on the item list"): mudar o
  * status, atribuir termos e apagar vários de uma vez.
  *
  * Todo método recebe o tipo da lista junto com os ids. O que não for daquele
@@ -150,12 +150,31 @@ final class ItemBulkService
                     $toInsert = $termIds;
                 }
                 foreach ($toInsert as $termId) {
-                    $db->query('INSERT INTO item_term (item_id, term_id) VALUES (?, ?)', [$itemId, $termId]);
+                    try {
+                        $db->query('INSERT INTO item_term (item_id, term_id) VALUES (?, ?)', [$itemId, $termId]);
+                    } catch (\PDOException $e) {
+                        // Outra requisição gravou o mesmo par entre a leitura
+                        // e este INSERT (duas ações em massa ao mesmo tempo):
+                        // o par já existe, que é o que se queria. No MySQL o
+                        // erro de chave duplicada desfaz só este comando, não
+                        // a transação.
+                        if (!self::isDuplicateKey($e)) {
+                            throw $e;
+                        }
+                    }
                 }
                 $changed++;
             }
             return $changed;
         });
+    }
+
+    /** Chave duplicada (MySQL 1062; no SQLite dos testes, UNIQUE). Outra violação de integridade sobe. */
+    private static function isDuplicateKey(\PDOException $e): bool
+    {
+        $driverCode = (int) ($e->errorInfo[1] ?? 0);
+        return $e->getCode() === '23000'
+            && ($driverCode === 1062 || str_contains($e->getMessage(), 'UNIQUE constraint failed'));
     }
 
     /**

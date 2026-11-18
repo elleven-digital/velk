@@ -449,7 +449,7 @@ final class Registration implements Lead
     {
         $cutoff = self::cutoff($days);
         return self::deleteRows(
-            'SELECT * FROM registrations WHERE blocked_by IS NULL'
+            'blocked_by IS NULL'
                 . ' AND ((status = ? AND cancelled_at < ?)'
                 . ' OR (status = ? AND updated_at < ? AND (hold_until IS NULL OR hold_until <= ?)))',
             [self::CANCELLED, $cutoff, self::PENDING, $cutoff, self::now()]
@@ -472,7 +472,7 @@ final class Registration implements Lead
     public static function cleanupBlocked(int $days): int
     {
         return self::deleteRows(
-            'SELECT * FROM registrations WHERE blocked_by IS NOT NULL AND updated_at < ?',
+            'blocked_by IS NOT NULL AND updated_at < ?',
             [self::cutoff($days)]
         );
     }
@@ -715,16 +715,28 @@ final class Registration implements Lead
     }
 
     /**
-     * Apaga, com os arquivos, cada linha que a consulta devolver.
+     * Apaga as inscrições que batem com `$where`, com os arquivos.
+     *
+     * O DELETE repete o critério: entre a leitura e a exclusão a inscrição
+     * pode ter mudado — confirmada pela pessoa, reenviada pela equipe
+     * (reserva renovada), tirada do spam — e aí ela fica. Os arquivos só
+     * saem depois que a linha saiu de fato.
      *
      * @param list<mixed> $params
      */
-    private static function deleteRows(string $sql, array $params): int
+    private static function deleteRows(string $where, array $params): int
     {
+        $db = App::instance()->db;
         $deleted = 0;
-        foreach (App::instance()->db->fetchAll($sql, $params) as $row) {
-            self::fromRow($row)->deleteWithFiles();
-            $deleted++;
+        foreach ($db->fetchAll('SELECT * FROM registrations WHERE ' . $where, $params) as $row) {
+            $gone = $db->query(
+                'DELETE FROM registrations WHERE id = ? AND (' . $where . ')',
+                array_merge([(int) $row['id']], $params)
+            )->rowCount();
+            if ($gone === 1) {
+                self::fromRow($row)->deleteUploadedFiles();
+                $deleted++;
+            }
         }
         return $deleted;
     }

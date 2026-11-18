@@ -55,6 +55,18 @@ final class RegistrationController
     ];
 
     /**
+     * As duas rotas públicas. URLs fixas para sempre — o link fica na caixa
+     * das pessoas —, então só tomam o que é delas: o GET exige o formato do
+     * token (64 hex, `Registration::newToken()`), e uma página do site em
+     * `/registration/obrigado` continua respondendo.
+     */
+    public static function registerRoutes(Router $router): void
+    {
+        $router->get('/registration/{token:[a-f0-9]{64}}', [self::class, 'open']);
+        $router->post('/registration', [self::class, 'act']);
+    }
+
+    /**
      * `GET /registration/{token}`.
      *
      * 404 para token que não tem a forma de um (curto, maiúsculo, com barra —
@@ -191,22 +203,17 @@ final class RegistrationController
     }
 
     /**
-     * `registration` do formulário desta inscrição (com os padrões), ou null
-     * se o formulário deixou de tê-lo.
-     *
-     * @return array{email_field:string,page:string,confirm:bool,confirm_hours:int,emails:string,webhook:mixed}|null
-     */
-    /**
      * A página da inscrição: para onde o link do e-mail leva, e o retorno de
      * reserva dos botões.
      *
      * Formulário do site.json: `registration.page`, no idioma da inscrição.
      * Formulário criado no painel não tem página fixa — o mesmo formulário
      * pode estar em várias páginas do cliente —, então volta para a página de
-     * onde a pessoa se inscreveu: o `referer` gravado no envio, só se for do
-     * mesmo host e só o caminho (sem query, que pode trazer UTM ou lixo, nem
-     * fragmento). O caminho já vem com o prefixo de idioma e de subdiretório.
-     * Sem isso, a home no idioma da inscrição.
+     * onde a pessoa se inscreveu, gravada no `referer`: o caminho do campo
+     * `_page` (`form_page_field()`), já validado no envio; ou o Referer do
+     * mesmo site (`www.` e o host do APP_URL contam como o mesmo), só o
+     * caminho, sem query nem fragmento. O caminho já vem com o prefixo de
+     * idioma e de subdiretório. Sem isso, a home no idioma da inscrição.
      *
      * @param array{page:?string} $reg
      */
@@ -216,20 +223,35 @@ final class RegistrationController
             return url($reg['page'], $r->locale);
         }
         $referer = (string) $r->referer;
+        // Gravado só como caminho: veio do campo `_page`, já validado.
+        $stored = RegistrationService::pagePath($referer);
+        if ($stored !== null) {
+            return $stored;
+        }
         $refHost = parse_url($referer, PHP_URL_HOST);
-        $ownHost = (string) ($request->server['HTTP_HOST'] ?? '');
-        $norm = static fn(string $h): string => strtolower(preg_replace('/:\d+$/', '', $h) ?? $h);
-        $path = parse_url($referer, PHP_URL_PATH);
-        if (is_string($refHost) && $refHost !== '' && $ownHost !== '' && $norm($refHost) === $norm($ownHost)
-            && is_string($path) && str_starts_with($path, '/')
-            // `//host` e `/\host` o navegador lê como OUTRO host: o Referer
-            // vem do visitante, e o link sai num e-mail legítimo do site.
-            && preg_match('#^/[/\\\\]#', $path) !== 1) {
+        // `www.site.com` e `site.com` são o mesmo site: quem se inscreveu num
+        // e abre o link no outro (o do APP_URL) volta para a página igual.
+        $norm = static fn(string $h): string => preg_replace('/^www\./', '', strtolower(preg_replace('/:\d+$/', '', $h) ?? $h)) ?? $h;
+        $hosts = array_filter([
+            (string) ($request->server['HTTP_HOST'] ?? ''),
+            (string) parse_url((string) App::instance()->config->get('app.url', ''), PHP_URL_HOST),
+        ], static fn(string $h): bool => $h !== '');
+        $own = array_map($norm, $hosts);
+        $path = RegistrationService::pagePath(parse_url($referer, PHP_URL_PATH));
+        // `//host` e `/\host` o navegador lê como OUTRO host: o Referer
+        // vem do visitante, e o link sai num e-mail legítimo do site.
+        if (is_string($refHost) && $refHost !== '' && in_array($norm($refHost), $own, true) && $path !== null) {
             return $path;
         }
         return url('/', $r->locale);
     }
 
+    /**
+     * `registration` do formulário desta inscrição (com os padrões), ou null
+     * se o formulário deixou de tê-lo.
+     *
+     * @return array{email_field:string,page:?string,confirm:bool,confirm_hours:int,emails:string,webhook:mixed}|null
+     */
     private static function registrationConfig(Registration $r): ?array
     {
         return App::instance()->config->formRegistration($r->formId);

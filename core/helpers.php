@@ -357,6 +357,24 @@ if (!function_exists('item')) {
     }
 }
 
+if (!function_exists('form_page_field')) {
+    /**
+     * Campo escondido com o caminho da página atual (`_page`), para pôr
+     * dentro do <form> de um formulário de inscrição criado no painel.
+     *
+     * Formulário de template não tem `registration.page`: o link de
+     * confirmação volta para a página de onde a pessoa se inscreveu. Sem este
+     * campo, essa página vem só do Referer, que extensões de privacidade e
+     * proxies cortam — e o link cairia na home, sem o botão de confirmar.
+     */
+    function form_page_field(): string
+    {
+        $app = App::instance();
+        $path = isset($app->request) ? $app->request->path : '/';
+        return '<input type="hidden" name="_page" value="' . e(rtrim(base_path(), '/') . $path) . '">';
+    }
+}
+
 if (!function_exists('form_render')) {
     /**
      * Desenha um formulário criado no painel: o valor de um campo `form` (o

@@ -148,7 +148,11 @@ final class App
         // no mapa de formulários do Config, web e CLI. Depois das migrations
         // (a tabela pode ter acabado de nascer) e antes de functions.php e dos
         // roteadores, que já leem formulário por id.
-        $this->config->mergePanelForms(\Velk\Models\PanelForm::rows());
+        // Sem `form_templates` não há o que fundir (formulário de template
+        // removido fica de fora de qualquer jeito): pula a consulta.
+        if ($this->config->formTemplates() !== []) {
+            $this->config->mergePanelForms(\Velk\Models\PanelForm::rows());
+        }
 
         $this->basePath = $this->resolveBasePath();
         $this->request = Request::capture($this->basePath);
@@ -189,17 +193,15 @@ final class App
         $this->router->get('/uploads/{path:.+}', [UploadController::class, 'serve']);
         $this->router->get('/theme/{path:.+}', [ThemeAssetController::class, 'serve']);
         $this->router->post('/forms/{id}', [PublicFormController::class, 'submit']);
-        // Inscrições: o link do e-mail e os botões da página. URLs fixas para
-        // sempre — o link fica na caixa das pessoas. Registradas antes do
-        // FrontRouter, então nenhuma página do tema as sombreia.
-        $this->router->get('/registration/{token}', [RegistrationController::class, 'open']);
-        $this->router->post('/registration', [RegistrationController::class, 'act']);
-
         AdminRouter::register($this->router, $this->config);
         // Member routes register BEFORE FrontRouter so the configured
         // member URLs can't be shadowed by a page with the same path.
         MemberRouter::register($this->router, $this->config);
         StoreRouter::register($this->router, $this->config);
+        // Inscrições: depois de membros e loja (um `members.routes.register`
+        // em "/registration" continua dos membros) e antes do FrontRouter
+        // (nenhuma página do tema sombreia o link do e-mail).
+        RegistrationController::registerRoutes($this->router);
         FrontRouter::register($this->router, $this->config);
     }
 

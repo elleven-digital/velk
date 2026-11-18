@@ -28,7 +28,7 @@ final class FormController extends Controller
         $stats = [];
         foreach ($forms as $id => $def) {
             // Formulário com `registration`: o número é de inscrições
-            // CONFIRMADAS (spec "Painel"), o mesmo do menu lateral. Envio
+            // CONFIRMADAS (AGENTS.md, "Registrations in the panel"), o mesmo do menu lateral. Envio
             // pendente ainda não é ninguém no evento.
             $hasRegistration = $this->app->config->formHasRegistration((string) $id);
             $stats[(string) $id] = [
@@ -385,18 +385,9 @@ final class FormController extends Controller
     }
 
     /**
-     * Save the per-form conversion settings: which fields map onto Google's
-     * enhanced-conversion identifiers, and the optional snippet that runs
-     * when the conversion fires.
-     *
-     * The mapping arrives keyed by Google's names, but nothing here trusts
-     * that — FormSettings::save() walks its own whitelist, so an extra key
-     * in the POST is never read rather than merely rejected.
-     */
-    /**
      * `GET /forms/new?type=messages|registrations` — criar um formulário a
-     * partir de um template daquele tipo. O cliente dá só o nome (spec
-     * 2026-11-16, opção A): campos, mensagens e inscrição vêm do template.
+     * partir de um template daquele tipo. O cliente dá só o nome (ver
+     * AGENTS.md, "Form templates"): campos, mensagens e inscrição vêm do template.
      */
     public function createForm(Request $request, array $params = []): Response
     {
@@ -472,7 +463,7 @@ final class FormController extends Controller
 
     /**
      * `POST /forms/{id}/delete` — apaga o formulário e tudo dele (decisão do
-     * usuário na spec 2026-11-16). A confirmação na tela mostra os números.
+     * usuário; ver AGENTS.md, "Form templates"). A confirmação na tela mostra os números.
      */
     public function deleteForm(Request $request, array $params): Response
     {
@@ -516,6 +507,15 @@ final class FormController extends Controller
         ]);
     }
 
+    /**
+     * Save the per-form conversion settings: which fields map onto Google's
+     * enhanced-conversion identifiers, and the optional snippet that runs
+     * when the conversion fires.
+     *
+     * The mapping arrives keyed by Google's names, but nothing here trusts
+     * that — FormSettings::save() walks its own whitelist, so an extra key
+     * in the POST is never read rather than merely rejected.
+     */
     public function saveConversion(Request $request, array $params): Response
     {
         $auth = $this->requireAuth($request);

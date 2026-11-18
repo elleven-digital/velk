@@ -41,7 +41,7 @@ if (!function_exists('rpf_boot')) {
 
 if (!function_exists('rpf_signup')) {
     /** Inscreve no `evento-marco` com este Referer e devolve o token do e-mail. */
-    function rpf_signup(App $app, ?string $referer): string
+    function rpf_signup(App $app, ?string $referer, array $extraPost = []): string
     {
         $server = [
             'REQUEST_METHOD' => 'POST',
@@ -52,7 +52,7 @@ if (!function_exists('rpf_signup')) {
         if ($referer !== null) {
             $server['HTTP_REFERER'] = $referer;
         }
-        $post = ['nome' => 'Ana', 'email' => 'ana@x.dev', '_csrf' => $app->session->csrfToken()];
+        $post = ['nome' => 'Ana', 'email' => 'ana@x.dev', '_csrf' => $app->session->csrfToken()] + $extraPost;
         $req = new Request('POST', '/forms/evento-marco', [], $post, [], $server, []);
         $res = (new PublicFormController())->submit($req, ['id' => 'evento-marco']);
         check_same(200, $res->getStatus(), 'inscrição aceita');
@@ -122,4 +122,45 @@ test('template: Referer do mesmo host com // ou /\\ no caminho não vira redirec
         $to = rpf_open($app, $token);
         check(!str_starts_with($to, '//') && !str_starts_with($to, '/\\'), "Location segura para {$ref}: {$to}");
     }
+});
+
+test('template: sem Referer, o campo _page do formulário leva o link de volta à página', function () {
+    $app = rpf_boot();
+    $token = rpf_signup($app, null, ['_page' => '/eventos/marco']);
+    check_same('/eventos/marco', rpf_open($app, $token));
+});
+
+test('template: _page vale mesmo com Referer só da origem (política strict-origin)', function () {
+    $app = rpf_boot();
+    $token = rpf_signup($app, 'https://site.com/', ['_page' => '/eventos/marco']);
+    check_same('/eventos/marco', rpf_open($app, $token));
+});
+
+test('template: _page hostil ou de outro host é ignorado', function () {
+    foreach (['//evil.example/x', '/\\evil.example/x', 'https://evil.example/x', 'eventos', '/eventos?x=1'] as $bad) {
+        $app = rpf_boot();
+        $token = rpf_signup($app, null, ['_page' => $bad]);
+        $to = rpf_open($app, $token);
+        check(in_array($to, ['/', '/eventos'], true), "_page {$bad} não vira redirecionamento para fora: {$to}");
+    }
+});
+
+test('template: Referer em www.site.com volta para a página mesmo com o link em site.com', function () {
+    $app = rpf_boot();
+    $token = rpf_signup($app, 'https://www.site.com/eventos/marco');
+    check_same('/eventos/marco', rpf_open($app, $token));
+});
+
+test('form_page_field(): campo escondido com o caminho da página atual', function () {
+    $app = rpf_boot();
+    $app->request = new Request('GET', '/eventos/marco', [], [], [], ['REQUEST_METHOD' => 'GET', 'HTTP_HOST' => 'site.com'], []);
+    check_same('<input type="hidden" name="_page" value="/eventos/marco">', form_page_field());
+});
+
+test('pagePath: recusa /registration/..., UTF-8 inválido e mais de 500 bytes', function () {
+    rpf_boot();
+    check_same(null, \Velk\Services\RegistrationService::pagePath('/registration/' . str_repeat('a', 64)), 'não leva a outro link de inscrição');
+    check_same(null, \Velk\Services\RegistrationService::pagePath("/\xFF"), 'UTF-8 inválido');
+    check_same(null, \Velk\Services\RegistrationService::pagePath('/' . str_repeat('a', 500)), 'mais de 500 bytes');
+    check_same('/eventos/marco', \Velk\Services\RegistrationService::pagePath('/eventos/marco'));
 });

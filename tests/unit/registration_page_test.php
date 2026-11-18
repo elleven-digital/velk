@@ -798,10 +798,11 @@ test('serviço: quem age é visitor ou admin', function () {
     check_same('pending', rpg_row()['status']);
 });
 
-test('rotas: GET /registration/{token} e POST /registration ao lado de /forms/{id}', function () {
-    $src = (string) file_get_contents(dirname(__DIR__, 2) . '/core/App.php');
-    check(str_contains($src, "\$this->router->get('/registration/{token}', [RegistrationController::class, 'open']);"), 'GET');
-    check(str_contains($src, "\$this->router->post('/registration', [RegistrationController::class, 'act']);"), 'POST');
+test('rotas: GET /registration/{token} (64 hex) e POST /registration, em RegistrationController::registerRoutes', function () {
+    // A ordem no App (depois de membros e loja) mora em registration_routes_test.php.
+    $src = (string) file_get_contents(dirname(__DIR__, 2) . '/core/RegistrationController.php');
+    check(str_contains($src, "\$router->get('/registration/{token:[a-f0-9]{64}}', [self::class, 'open']);"), 'GET');
+    check(str_contains($src, "\$router->post('/registration', [self::class, 'act']);"), 'POST');
 });
 
 test('GET com token que não abre: o 404 do tema (not_found_page), status 404', function () {

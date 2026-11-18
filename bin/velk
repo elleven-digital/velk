@@ -308,7 +308,7 @@ $commands = [
         $issues = [];
         $site = $app->config->site();
         // Os `forms` do site.json, sem os criados no painel: o resultado da
-        // validação não pode depender do banco (spec 2026-11-16).
+        // validação não pode depender do banco (ver AGENTS.md, "Form templates").
         $site['forms'] = $app->config->staticForms();
 
         if (!isset($site['pages']) || !is_array($site['pages'])) {
@@ -539,6 +539,13 @@ $commands = [
             if (!is_array($def)) {
                 $issues[] = "{$where} must be an object.";
                 continue;
+            }
+            // `/admin/forms/new` é a tela de criar formulário do painel: um
+            // formulário do site.json com esse id perderia a página dele.
+            // Só `new`: é a única rota do painel com esse formato (`create`
+            // fica reservado apenas para os ids gerados no painel).
+            if (!$isTemplate && $form === 'new') {
+                $issues[] = "{$where}: the id \"{$form}\" is reserved by the admin (/admin/forms/{$form}); rename the form.";
             }
             if ($isTemplate) {
                 foreach (['label', 'partial'] as $key) {
@@ -812,6 +819,27 @@ $commands = [
         // aviso, não erro — o site.json está certo e o resto do site
         // funciona; quem roda a validação num deploy não é barrado por isso.
         $warnings = array_merge(Velk\ThemeTemplates::missing($app->config), $regWarnings);
+
+        // Inscrição manda link por e-mail. Sem APP_URL, o host do link sai do
+        // cabeçalho da requisição — que quem envia o formulário controla.
+        $usesRegistration = false;
+        foreach ($formsToCheck as [, $def]) {
+            if (is_array($def) && array_key_exists('registration', $def)) $usesRegistration = true;
+        }
+        // Os botões das inscrições postam em `/registration`; membros e loja
+        // vêm antes no roteador, e uma rota deles nesse endereço os engoliria.
+        if ($usesRegistration) {
+            foreach (['members', 'store'] as $section) {
+                foreach ((array) ($site[$section]['routes'] ?? []) as $routeKey => $routePath) {
+                    if (is_string($routePath) && rtrim($routePath, '/') === '/registration') {
+                        $issues[] = "{$section}.routes.{$routeKey} is \"/registration\", which the registration buttons post to (POST /registration). Move that route to another URL.";
+                    }
+                }
+            }
+        }
+        if ($usesRegistration && trim((string) $app->config->get('app.url', '')) === '') {
+            $warnings[] = 'APP_URL is empty and a form uses registration: the confirmation link in the e-mail would take its host from the request. Set APP_URL in .env.';
+        }
 
         // Formulários criados no painel: o que depende do banco.
         $panelProblems = Velk\Services\PanelFormService::schemaProblems(Velk\Models\PanelForm::rows());
@@ -1368,11 +1396,16 @@ $commands = [
             $deleted++;
         }
 
-        $deletedRegistrations = Velk\Models\Registration::cleanupBlocked($days);
-
         $ago = " older than {$days} day" . ($days === 1 ? '' : 's') . ".\n";
         echo "Removed {$deleted} blocked submission" . ($deleted === 1 ? '' : 's') . $ago;
-        echo "Removed {$deletedRegistrations} blocked registration" . ($deletedRegistrations === 1 ? '' : 's') . $ago;
+
+        // A tabela de inscrições nasce numa migration da 3.11. O cron pode
+        // rodar antes dela (a CLI não migra sozinha, ou AUTO_MIGRATE=false):
+        // aí a limpeza dos envios vale e a das inscrições espera o migrate.
+        if ($app->db->tableExists('registrations')) {
+            $deletedRegistrations = Velk\Models\Registration::cleanupBlocked($days);
+            echo "Removed {$deletedRegistrations} blocked registration" . ($deletedRegistrations === 1 ? '' : 's') . $ago;
+        }
     },
 
     /**

@@ -127,7 +127,7 @@ if (!function_exists('reg_boot')) {
             UNIQUE (form_id, identity_key, active),
             UNIQUE (token_hash)
         )");
-        // Formulários criados no painel (`2026_11_16_000002_forms.php`).
+        // Formulários criados no painel (`2026_11_16_000002_panel_forms.php`).
         $pdo->exec("CREATE TABLE forms (
             id TEXT NOT NULL PRIMARY KEY, template TEXT NOT NULL, label TEXT NOT NULL,
             created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,

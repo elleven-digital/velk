@@ -10,7 +10,7 @@ use Velk\Models\Registration;
 
 /**
  * O que o painel faz com os formulários criados a partir de `form_templates`
- * (spec 2026-11-16): de que tipo é cada template, quantos registros um
+ * (AGENTS.md, "Form templates"): de que tipo é cada template, quantos registros um
  * formulário tem e apagar tudo dele.
  */
 final class PanelFormService

@@ -46,7 +46,11 @@ final class ItemController extends Controller
 
         // Filtros avançados: taxonomias, datas e campos `filterable` do
         // site.json. Só o que bate com o schema vira SQL (ItemFilters).
-        $filterDefs = ItemFilters::definitions($type);
+        $termsByTaxonomy = [];
+        foreach ((array) ($config['taxonomies'] ?? []) as $taxonomy) {
+            $termsByTaxonomy[(string) $taxonomy] = Term::all((string) $taxonomy);
+        }
+        $filterDefs = ItemFilters::definitions($type, $termsByTaxonomy);
         $activeFilters = ItemFilters::fromQuery($request->query, $filterDefs);
         $filterWhere = ItemFilters::where($activeFilters);
 
@@ -70,9 +74,8 @@ final class ItemController extends Controller
         // vira uma opção "Atribuir …" no menu de ações em massa. Sem termos
         // não há o que atribuir, então a taxonomia vazia fica de fora.
         $bulkTaxonomies = [];
-        foreach ((array) ($config['taxonomies'] ?? []) as $taxonomy) {
+        foreach ($termsByTaxonomy as $taxonomy => $terms) {
             $taxonomy = (string) $taxonomy;
-            $terms = Term::all($taxonomy);
             if ($terms === []) {
                 continue;
             }

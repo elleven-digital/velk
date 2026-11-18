@@ -605,7 +605,7 @@ final class RegistrationService
             'token'      => Registration::newToken(),
             'ip'         => $request->ip(),
             'user_agent' => $request->userAgent(),
-            'referer'    => $request->server['HTTP_REFERER'] ?? null,
+            'referer'    => self::submitReferer($request),
             'params'     => $params,
         ]);
     }
@@ -848,7 +848,7 @@ final class RegistrationService
                 'person_email_at' => $mail !== null ? Registration::now() : null,
                 'ip'              => $request->ip(),
                 'user_agent'      => $request->userAgent(),
-                'referer'         => $request->server['HTTP_REFERER'] ?? null,
+                'referer'         => self::submitReferer($request),
                 'params'          => $params,
             ]);
             $plan['created'] = true;
@@ -998,18 +998,66 @@ final class RegistrationService
     {
         $app = App::instance();
         $default = $app->config->defaultLanguage();
-        $referer = $request->refererSameHost();
-        if ($referer === null || !$app->config->isI18nEnabled()) {
+        if (!$app->config->isI18nEnabled()) {
             return $default;
         }
-
-        $path = parse_url($referer, PHP_URL_PATH);
+        // A página do formulário (`_page`) vale mais que o Referer: é ela que
+        // diz em que idioma a pessoa estava, mesmo sem Referer.
+        $path = self::pagePath($request->post['_page'] ?? null);
+        if ($path === null) {
+            $referer = $request->refererSameHost();
+            $path = $referer !== null ? parse_url($referer, PHP_URL_PATH) : null;
+        }
         if (!is_string($path)) {
             return $default;
         }
 
         $found = FrontRouter::detectLanguagePrefix(Request::stripBasePath($path, $app->basePath));
         return $found !== null && $app->i18n->isAvailable($found['language']) ? $found['language'] : $default;
+    }
+
+    /**
+     * O que a inscrição grava como `referer`: a página do formulário quando o
+     * tema manda o campo `_page` (`form_page_field()`), senão o cabeçalho.
+     *
+     * É dele que sai a volta do link de confirmação num formulário de
+     * template (`RegistrationController::pageUrl()`). O cabeçalho falha
+     * calado — extensão de privacidade, proxy, `Referrer-Policy` só com a
+     * origem —, e aí o link cairia na home, que não tem o botão de confirmar.
+     */
+    private static function submitReferer(Request $request): ?string
+    {
+        $page = self::pagePath($request->post['_page'] ?? null);
+        if ($page !== null) {
+            return $page;
+        }
+        $header = $request->server['HTTP_REFERER'] ?? null;
+        return is_string($header) && $header !== '' ? $header : null;
+    }
+
+    /**
+     * Um caminho do próprio site, vindo do visitante: começa com uma barra
+     * só (`//host` e `/\host` o navegador lê como outro host), sem query nem
+     * fragmento, sem caractere de controle, UTF-8 válido, até 500 bytes, e
+     * fora de `/registration/`. Qualquer outra coisa é null.
+     */
+    public static function pagePath(mixed $raw): ?string
+    {
+        // 500: o tamanho da coluna `referer`; acima disso o corte na gravação
+        // partiria o caminho no meio.
+        if (!is_string($raw) || $raw === '' || strlen($raw) > 500 || !mb_check_encoding($raw, 'UTF-8')) {
+            return null;
+        }
+        if ($raw[0] !== '/' || preg_match('#^/[/\\\\]#', $raw) === 1 || preg_match('/[\x00-\x1f\x7f?#]/', $raw) === 1) {
+            return null;
+        }
+        // Nunca outro link de inscrição: o redirecionamento abriria aquele
+        // token na sessão de quem clicou, no lugar do dele.
+        $app = App::instance();
+        if (str_starts_with(Request::stripBasePath($raw, $app->basePath), '/registration/')) {
+            return null;
+        }
+        return $raw;
     }
 
     /** Fim da reserva: `$hours` horas a partir de agora (mesma conta de `renewHold()`). */

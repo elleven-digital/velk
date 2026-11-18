@@ -1,6 +1,6 @@
 <?php
 /**
- * Criar um formulário a partir de um `form_templates` (spec 2026-11-16).
+ * Criar um formulário a partir de um `form_templates` (AGENTS.md, "Form templates").
  * O cliente dá só o nome; campos, mensagens e inscrição vêm do template.
  *
  * @var string $type `messages` | `registrations` — a aba de onde veio

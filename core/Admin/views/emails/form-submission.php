@@ -111,7 +111,9 @@ $label = (string) ($form['label'] ?? $formId);
               Recebido em <?= e(date('d/m/Y H:i:s', strtotime($submission->createdAt))) ?>
               <?php if ($submission->ip): ?> · IP <?= e($submission->ip) ?><?php endif; ?>
               <?php if ($submission->referer): ?>
-                · de <a href="<?= e($submission->referer) ?>" style="color:#0a0a0a;"><?= e($submission->referer) ?></a>
+                <?php // Inscrição de formulário de template guarda só o caminho (`_page`): no e-mail o link precisa do domínio. ?>
+                <?php $refererHref = str_starts_with((string) $submission->referer, '/') ? rtrim(app_origin(), '/') . $submission->referer : (string) $submission->referer; ?>
+                · de <a href="<?= e($refererHref) ?>" style="color:#0a0a0a;"><?= e($submission->referer) ?></a>
               <?php endif; ?>
             </p>
           </td>

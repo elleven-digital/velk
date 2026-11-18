@@ -58,7 +58,10 @@ final class Router
     private function compilePattern(string $pattern): string
     {
         $regex = preg_replace_callback(
-            '#\{([a-zA-Z_][a-zA-Z0-9_]*)(?::([^}]+))?\}#',
+            // A restrição pode ter quantificador entre chaves (`{64}`,
+            // `{2,4}`): sem isto `[a-f0-9]{64}` era cortado no primeiro `}`
+            // e a rota nunca casava.
+            '#\{([a-zA-Z_][a-zA-Z0-9_]*)(?::((?:[^{}]|\{\d+(?:,\d*)?\})+))?\}#',
             function ($m) {
                 $name = $m[1];
                 $constraint = $m[2] ?? '[^/]+';

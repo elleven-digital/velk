@@ -1311,7 +1311,7 @@ final class FieldRenderer
     }
 
     /**
-     * Form — seletor de um formulário criado no painel (spec 2026-11-16).
+     * Form — seletor de um formulário criado no painel (AGENTS.md, "Form templates").
      * Guarda o id (string). `form_template` opcional restringe a lista aos
      * formulários daquele template. Os do site.json ficam de fora: não têm
      * `partial`, e o tema já os desenha à mão.

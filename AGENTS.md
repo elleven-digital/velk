@@ -171,7 +171,14 @@ bin/velk                   CLI tool
                                        // see "Manual ordering" below.
       "template": "taxonomy-categoria.php"
     }
-  }
+  },
+
+  // Forms the theme renders by hand (see "Forms"), and templates the client
+  // uses to create more forms in the panel (see "Form templates").
+  "forms":          { "contato": { "label": "Contato", "fields": [ /* ... */ ] } },
+  "form_templates": { "inscricao-evento": { "label": "Inscrição em evento",
+                                            "partial": "forms/inscricao-evento",
+                                            "fields": [ /* ... */ ] } }
 }
 ```
 
@@ -249,6 +256,7 @@ but often sit next to it in `<head>`.)
 | `link` | Composite link: optional `title` + `url` + an "abrir em nova aba" checkbox. Stored as `{title, url, new_tab}` (or `null` when the URL is blank). The URL is required *semantically* (blank ⇒ empty link), **not** via HTML `required` — so an empty optional link never blocks a page save. URL is stored as typed (allows `mailto:`, `#anchor`, relative; no scheme whitelist — trusted editor input). Render in the theme with `link_tag(field('cta'))`. |
 | `item` | Reference to another item, picked via an inline searchable combobox. Define `item_type` on the field (the target type slug from `item_types`); the menu offers only **published** items of that type. Stored as the target item's **integer id** (or `null` when empty), exactly like `image`. Resolve in the theme with `item(field('produto_destaque'))`, which returns an `Item` (or `null` if missing/deleted). |
 | `form` | A form **created in the panel** from a `form_templates` entry, picked via the same searchable combobox. Optional `form_template` limits the menu to forms of that template. Stored as the form's **string id** (or `null`). Forms declared in `site.json → forms` are not offered — the theme renders those by hand. Render in the theme with `form_render(field('formulario'))`. See [Form templates](#form-templates-forms-created-in-the-panel). |
+| *(option)* `filterable` | Any `select`, `boolean`, `date`, `number` or `item` field of an **item type** can add `"filterable": true` (default `false`) to appear in the admin item list's **Filtros** panel. Not in repeaters/flexible fields, and not on pages, options or taxonomies. See [Filters on the item list](#filters-on-the-item-list). |
 | `group` | **Organizational only** — a collapsible box around fields in the admin UI. Define `label` + `fields` array. Starts COLLAPSED by default (same policy as repeater/flexible rows); pass `"open": true` to start expanded. Children are stored FLAT, exactly as if declared outside the group — `field('title')` in the theme works the same whether `title` sits inside a group or not, and removing the group wrapper from site.json later changes nothing about saved data. Works inside repeater/flexible rows too. |
 | `tabs` | **Organizational only** — a tab strip over field sets in the admin UI. Define `tabs: [{label, fields}, ...]`. Same flat-storage contract as `group`: all tabs share the surrounding scope (so two tabs can't both declare a field named `title` — `schema:validate` flags it), and the theme reads values by field name as usual. |
 
@@ -507,6 +515,11 @@ All helpers are in `core/helpers.php` and globally available in templates.
   the panel) with its template's `partial`. Renders nothing for an empty id, a
   deleted form or a `site.json` form. See
   [Form templates](#form-templates-forms-created-in-the-panel).
+- `form_page_field()` — hidden `_page` input with the current page path; goes
+  inside a registration form's `<form>` so the confirmation link returns to
+  this page. `registration()`, `registration_state()`, `registration_url()`
+  and `registration_status()` are described under
+  [Registrations](#registrations).
 
 ### Manual ordering
 
@@ -829,6 +842,11 @@ that prefix.
 - `/admin` → admin panel
 - `/uploads/...` → media files
 - `/theme/...` → theme assets (CSS, JS, images)
+- `POST /forms/{id}` → form submit; `GET /registration/{64-hex token}` and
+  `POST /registration` → registration link and buttons. Only these are taken:
+  any other `/registration/...` address stays with the site. Member and store
+  routes are matched first, so don't put one at `/registration` on a site
+  with registrations — `schema:validate` refuses it.
 
 **`/{item-type-slug}` alone is not a route** (no automatic "archive"/list
 view). This was built once and intentionally removed — a closed design
@@ -2785,8 +2803,9 @@ site's privacy policy and schedule it.
   stored; **no v1 rule uses it** — the identity is still the e-mail, so the same
   person doesn't get two registrations for being or not being signed in.
 - **Languages:** the registration stores the language of the page the form
-  was on — the language prefix of the `Referer` (same host only), when it is an
-  enabled language; anything else (no prefix, unknown, disabled, another host,
+  was on — the language prefix of the `_page` field (`form_page_field()`) or,
+  without it, of the `Referer` (same host only), when it is an enabled
+  language; anything else (no prefix, unknown, disabled, another host,
   a `?lang=` preview) is the default language. The e-mails and the page URL use
   it.
 
@@ -2794,10 +2813,12 @@ site's privacy policy and schedule it.
 
 `/admin/forms` lists the message forms with submission counts, and
 `/admin/forms?type=registrations` the forms with `registration` (count =
-confirmed registrations). The sidebar mirrors the split: a **Forms** group and a
-**Registrations** group, each with its total and its forms; a site with only
-one kind shows only that group, and `/admin/forms` opens on whichever kind
-exists (`FormController::indexType()`). `/admin/forms/{id}`
+confirmed registrations). The sidebar mirrors the split: one **Formulários**
+nav group with two parent links, **Formulários** and **Inscrições**, each
+followed by its forms (counts appear on each form, not on the parent link); a
+site with only one kind shows only that link, and `/admin/forms` opens on
+whichever kind exists (`FormController::indexType()`). A `form_templates`
+entry of a kind also makes its link appear, even with no form yet. `/admin/forms/{id}`
 manages recipients (add/remove inline) and shows every submission with full
 data, IP, timestamp, and email status — on a form with `registration`, every
 registration instead (rows of `registrations`, same card; see
@@ -2948,9 +2969,15 @@ per form in the panel, as for any form.
   `theme/partials/` that renders **any** form of this template).
 - `registration.page` is **not allowed** in a template. Each form lives on a
   page the client created, and the same form may sit on several pages, so the
-  confirmation link returns to **the page the person signed up from** (the
-  stored `referer`, same host only, path only, no query). Without it, the
-  link goes to the home page in the registration's language.
+  confirmation link returns to **the page the person signed up from**. Put
+  `<?= form_page_field() ?>` inside the partial's `<form>`: it posts the
+  current page path as `_page`, which is stored with the registration. Without
+  it the engine falls back to the Referer (same site only — `www.` and the
+  `APP_URL` host count as the same site — path only, no query), which privacy
+  extensions and proxies may strip; with neither, the link goes to the home
+  page in the registration's language, which has no Confirm button. On these
+  forms the registration's `referer` (CSV, webhook, team e-mail) is the page
+  path, not a full URL, when `_page` was sent.
 - The panel shows **"+ Criar formulário"** on the forms index tab of the
   template's type (Formulários or Inscrições). The tab and its sidebar group
   show up as soon as a template of that type exists, even with no form yet.
@@ -2972,7 +2999,8 @@ per form in the panel, as for any form.
   template's `partial` with `$form_id` (string) and `$form` (the definition,
   with the client's name as `label`). Inside the partial, use the usual
   helpers with `$form_id`: `form_url($form_id)`, `form_status($form_id)`,
-  `registration($form_id)`, `registration_state($form_id)`. An empty id, a
+  `registration($form_id)`, `registration_state($form_id)`, plus
+  `form_page_field()` inside the `<form>`. An empty id, a
   deleted form or a `site.json` form renders nothing.
 
 ```php

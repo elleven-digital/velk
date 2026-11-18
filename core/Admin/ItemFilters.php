@@ -37,12 +37,13 @@ final class ItemFilters
     private const NAME_PATTERN = '/^[A-Za-z0-9_-]+$/';
 
     /**
+     * @param array<string,list<Term>> $termsByTaxonomy termos já carregados, por taxonomia
      * @return array{
      *   taxonomies: list<array{key:string,label:string,hierarchical:bool,terms:list<array{id:int,label:string,depth:int}>}>,
      *   fields: list<array{name:string,label:string,type:string,options:array<string,string>}>
      * }
      */
-    public static function definitions(string $type): array
+    public static function definitions(string $type, array $termsByTaxonomy = []): array
     {
         $config = App::instance()->config;
         $def = $config->itemType($type) ?? [];
@@ -56,7 +57,9 @@ final class ItemFilters
                 'key' => $key,
                 'label' => (string) ($taxDef['label'] ?? $key),
                 'hierarchical' => $config->isTaxonomyHierarchical($key),
-                'terms' => self::termTree(Term::all($key)),
+                // Quem já carregou os termos (a lista de itens, para as ações
+                // em massa) passa a mesma lista: uma consulta por taxonomia.
+                'terms' => self::termTree($termsByTaxonomy[$key] ?? Term::all($key)),
             ];
         }
 
@@ -333,7 +336,9 @@ final class ItemFilters
     {
         if (!is_string($raw) || preg_match('/^\d{4}-\d{2}-\d{2}$/', $raw) !== 1) return null;
         $d = \DateTimeImmutable::createFromFormat('!Y-m-d', $raw);
-        return $d !== false && $d->format('Y-m-d') === $raw ? $raw : null;
+        // Até 9998: o "até" vira o dia seguinte às 00:00, e 9999-12-31 + 1
+        // dia daria um ano de cinco dígitos que o MySQL recusa.
+        return $d !== false && $d->format('Y-m-d') === $raw && (int) $d->format('Y') <= 9998 ? $raw : null;
     }
 
     /** @return array<string,mixed>|null faixa com ao menos um lado válido */

@@ -236,3 +236,10 @@ test('campos por template: seleção com o mesmo nome junta as opções de todos
     check_same(['cor'], array_map(fn($f) => $f['name'], $fields));
     check_same(['azul' => 'Azul', 'verde' => 'Verde'], $fields[0]['options']);
 });
+
+test('data no ano 9999 ou além é ignorada (o "até" somaria um dia e passaria de 9999)', function () {
+    ift_boot();
+    $active = ItemFilters::fromQuery(['created_to' => '9999-12-31', 'updated_from' => '9998-01-01'], ItemFilters::definitions('post'));
+    check_same(null, $active['created']['to']);
+    check_same('9998-01-01', $active['updated']['from']);
+});

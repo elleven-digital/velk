@@ -266,3 +266,20 @@ test('assignTerms: id de termo inválido lança e não muda nada', function () {
     check(ibs_throws(fn() => ItemBulkService::assignTerms('post', [$item], 'categoria', ['abc'], 'add')), 'add abc');
     check_same([$a], ibs_terms($item, 'categoria'));
 });
+
+test('assignTerms add: par que outra requisição inseriu no meio não vira erro 500', function () {
+    // Duas ações "Adicionar" ao mesmo tempo: entre a leitura dos termos que o
+    // item tem e o INSERT, a outra grava o mesmo par. No MySQL `item_term`
+    // tem chave primária (item_id, term_id); aqui o índice único e um
+    // trigger reproduzem a corrida.
+    $app = ibs_boot();
+    $item = sib_item('post', 'x');
+    $a = sib_term('categoria', 'a');
+    $app->db->query('CREATE UNIQUE INDEX ut_item_term ON item_term (item_id, term_id)');
+    $app->db->query("CREATE TRIGGER corrida BEFORE INSERT ON item_term WHEN NEW.term_id = {$a}
+        BEGIN INSERT OR IGNORE INTO item_term (item_id, term_id) VALUES (NEW.item_id, NEW.term_id); END");
+    // Não lança (antes: PDOException → 500). O par em si não dá para conferir
+    // aqui: o SQLite desfaz também o INSERT do trigger quando o comando falha
+    // — no MySQL a outra requisição gravou na conexão dela e o par fica.
+    check_same(1, ItemBulkService::assignTerms('post', [$item], 'categoria', [$a], 'add'));
+});

@@ -7,9 +7,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 > **Two database migrations** (three new tables, `registrations`,
 > `registration_settings` and `forms`; applied on the first web request, or by
-> `./bin/velk migrate`). **Nothing to change in `site.json` or the theme** for
-> a site that doesn't use it: a form without `registration` behaves exactly
-> as before.
+> `./bin/velk migrate`). A site that uses none of the new features keeps its
+> forms, submissions, CSV, webhooks and conversions exactly as before — but
+> read **Upgrade notes** below: new global helpers, two reserved front URLs
+> and a few new `schema:validate` checks.
 
 ### Added
 
@@ -18,7 +19,9 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   includes its children), by creation and update date ranges, and by custom
   fields the theme marks with `"filterable": true` — `select`, `boolean`,
   `date` (range), `number` (range) and `item`. Filters combine, live in the
-  URL, and carry over to pagination and bulk actions. `schema:validate`
+  URL, and carry over to pagination and bulk actions. An `item` field
+  filter lists every item of the referenced type, so keep it to types with
+  a manageable number of items. `schema:validate`
   rejects `filterable` on free-text fields, inside repeaters or flexible
   fields, and outside item types.
 - **Bulk actions on the item list.** Every row of the admin item list has a
@@ -29,7 +32,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   change applies to every selected item or to none; ids from another type are
   ignored, while an invalid taxonomy or term rejects the whole action and
   nothing changes. Term changes don't touch `updated_at`. The
-  selection is the page on screen, up to 200 items. The old trash toggle is gone
+  selection is the page on screen (50 items per page; the server accepts up
+  to 200 ids). The old trash toggle is gone
   from the item list (the taxonomy terms list keeps it); `bulk-delete` keeps
   working.
 - **Form templates: the client creates forms in the panel.** Declare
@@ -43,8 +47,11 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   registrations, recipients, conversion, CSV, CLI, sidebar. The id comes from
   the name and never changes; a form can be renamed, or deleted with
   everything in it. A registration form created this way sends the
-  confirmation link back to the page the person signed up from.
-  `schema:validate` checks the templates, the `form` fields and the clashes
+  confirmation link back to the page the person signed up from: put
+  **`<?= form_page_field() ?>`** inside the template's `<form>` so that works
+  even when the browser sends no Referer. `schema:validate` checks the
+  templates (`label` and `partial` required, `registration.page` not
+  allowed), the `form` fields (`form_template` must exist) and the clashes
   with the database.
 - **Registrations: a form that gives out seats.** Add a `registration` block
   to a form in `site.json` (`email_field`, `page`, and optionally `confirm`,
@@ -75,7 +82,9 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   hour per IP** (and per form) — loose enough for an audience behind one
   venue Wi-Fi, tight enough to stop a mail cannon (`rate_limited`).
 - **A page in the theme for the link.** The e-mail link
-  (`/registration/{token}`, fixed for good, with the token in the session
+  (`/registration/{token}` — the token is always 64 hex characters, so any
+  other `/registration/...` address stays with the site — fixed for good,
+  with the token in the session
   rather than in the page URL) lands on `registration.page`, where the theme
   uses `registration($formId)` to show the status and two buttons posting to
   `registration_url()` — **Confirm** and **Cancel**. Cancelling frees the seat
@@ -114,8 +123,9 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   it), **Delete** and **Mark as spam**, which cancel an active registration
   first and free its seat. The CSV of a registration form lists its
   registrations with `registration_status`, `registration_confirmed_at` and
-  `registration_cancelled_at`; by default only confirmed ones (`pending=1` or
-  `form:export --pending` adds the pending ones), never cancelled or spam.
+  `registration_cancelled_at` (the `@registration` column group); by default
+  only confirmed ones (`pending=1` or `form:export --pending` adds the pending
+  ones), never cancelled or spam.
 - **Spam on a registration form.** With `keep_spam`, what the honeypot or
   Turnstile rejected is kept as a blocked registration — it holds no seat and
   counts nowhere. **Not spam** brings it back as a pending registration with
@@ -133,8 +143,46 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Changed
 
+- **The item list in the panel:** every row has a checkbox and the actions
+  bar appears when one is ticked — the trash-icon toggle next to the status
+  filter is gone (the taxonomy terms list keeps it). A **Filtros** button
+  sits where it was.
+- **The forms sidebar group** shows **Formulários** and, when a site has
+  registration forms or registration templates, **Inscrições**
+  (`/admin/forms?type=registrations`), each with its forms; the old "all
+  forms" link with a total is gone. Counts stay on each form.
 - **`cleanup:spam-submissions` also deletes blocked registrations** older
-  than `--days`, with their files, and prints a second line with how many.
+  than `--days`, with their files, and prints a second line with how many
+  (only once the new migration has run).
+- **`schema:validate` checks `item` and `form` field references inside
+  `page_templates`** too — before, page template fields weren't checked at
+  all, so a page template whose `item` field lacks `item_type` (or points to
+  a removed type) now fails. It also reads the database: a `site.json` form
+  whose id is already a panel form's is an error; a panel form whose
+  template was removed is a warning. A `site.json` form can't use the id
+  `new`, a member or store route can't be `/registration` on a site with
+  registration forms, and a site with registration forms and an empty
+  `APP_URL` gets a warning.
+
+### Upgrade notes
+
+- **New global helpers:** `form_render()`, `form_page_field()`,
+  `registration()`, `registration_state()`, `registration_url()`,
+  `registration_status()`. A theme `functions.php` that declares a function
+  with one of these names without `function_exists()` stops with "Cannot
+  redeclare" after the upgrade. Check with
+  `grep -rnE "function\s+(form_render|form_page_field|registration(_state|_url|_status)?)\s*\(" theme/`.
+- **Reserved front URLs:** `GET /registration/<64 hex characters>` and
+  `POST /registration`. Any other `/registration/...` address stays with the
+  site. Member and store routes are matched first, so a members sign-up at
+  `/registration` keeps working — but then the registration buttons can't
+  reach the engine, and `schema:validate` refuses that combination on a site
+  with registration forms.
+- **Run `./bin/velk migrate`** (or open any page) before relying on the
+  `cleanup:registrations` cron; `cleanup:spam-submissions` skips the
+  registration part until then.
+- **Schedule `./bin/velk cleanup:registrations`** on sites that use
+  registrations (see above).
 
 ### Notes
 

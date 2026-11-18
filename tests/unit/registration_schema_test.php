@@ -112,6 +112,8 @@ test('registration schema: chave desconhecida é aviso, não erro', function () 
 
 test('registration schema: definição válida não gera issue de registration', function () {
     $out = rgs_with_templates(fn() => svf_validate(['registration' => rgs_reg(['emails' => 'tmp-svf', 'webhook' => ['a', 'b'], 'confirm_hours' => 12])]));
-    check(!str_contains($out, 'registration'), $out);
+    // O aviso de APP_URL vazio depende do .env da máquina, não da definição.
+    $semAviso = implode("\n", array_filter(explode("\n", $out), fn($l) => !str_contains($l, 'APP_URL is empty')));
+    check(!str_contains($semAviso, 'registration'), $out);
     check(str_contains($out, 'site.json is valid.'), $out);
 });

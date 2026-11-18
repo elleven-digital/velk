@@ -1133,9 +1133,9 @@ const slugify = (str) => {
 };
 
 // ── Bulk actions (items list — status/terms/delete; terms list — delete) ────
-// Toggled purely client-side: `data-bulk-toggle` (icon button — in the
-// filter bar on items, in the header on terms) flips `is-bulk-active` on the
-// `[data-bulk-list]` container that wraps the action bar + table; CSS
+// Lista de termos: `data-bulk-toggle` (icon button in the header) flips
+// `is-bulk-active` on the `[data-bulk-list]` container that wraps the action
+// bar + table; CSS
 // reveals the checkbox column and the bar (see admin.css). The checkboxes
 // live inside the table but submit through #bulk-delete-form, which sits
 // OUTSIDE the table (HTML5 `form="bulk-delete-form"` association) — that's
@@ -1145,8 +1145,11 @@ const slugify = (str) => {
 // this is a page-level singleton, not a repeating-widget init like the
 // others above.
 //
-// Lista de itens: em vez do botão "Excluir selecionados" há um menu de ações
-// (`data-bulk-action-menu`); escolher uma opção abre o <dialog> dela
+// Lista de itens: sem botão de ligar (`data-bulk-always`) — as caixas ficam
+// sempre à vista e a barra aparece com ao menos um item marcado
+// (`has-selection`). Em vez do "Excluir selecionados" há um menu de ações
+// em disclosure (`data-bulk-actions-toggle` + `data-bulk-actions-list`);
+// cada entrada (`data-bulk-open`) abre o <dialog> dela
 // (`data-bulk-dialog="<ação>"`), onde a pessoa configura e confirma. As
 // caixas das linhas dali não têm `name` nem `form`: os ids marcados viram
 // `ids[]` escondidos no formulário da janela na hora do envio. A lista de
@@ -1223,6 +1226,16 @@ const initBulkActions = () => {
   };
 
   toggleBtn?.addEventListener('click', () => setActive(!root.classList.contains('is-bulk-active')));
+
+  // Voltar pelo navegador pode restaurar a página do bfcache com a janela
+  // ainda aberta e a escolha de antes: um Aplicar repetiria a ação. Fecha
+  // tudo e recalcula a barra a partir das caixas que o navegador restaurou.
+  window.addEventListener('pageshow', (e) => {
+    if (!e.persisted) return;
+    dialogs.forEach((d) => { if (d.open) d.close(); });
+    closeMenu();
+    updateCount();
+  });
   cancelBtn?.addEventListener('click', () => setActive(false));
 
   selectAll?.addEventListener('change', () => {
