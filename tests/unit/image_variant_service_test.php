@@ -355,6 +355,108 @@ test('generate: preserva transparência (índice único) em GIF', function () {
     iv_rrmdir($dir);
 });
 
+test('generate: GIF — conteúdo opaco na cor do índice transparente continua opaco', function () {
+    if (!ImageVariantService::gdAvailable()) {
+        return;
+    }
+    $dir = iv_tmp_dir();
+
+    // Dois índices de paleta com a MESMA RGB (preto): o 0 é o transparente,
+    // o 1 é conteúdo opaco — comum em GIF real (transparente "preto" +
+    // contorno preto). A transparência da variante tem que seguir o que era
+    // transparente na origem, não a cor: decidir pela cor fazia o quadrado
+    // sumir junto com o fundo.
+    $sameSrc = $dir . '/same-color.gif';
+    $im = imagecreate(40, 40);
+    $transparent = imagecolorallocate($im, 0, 0, 0);
+    $black = imagecolorallocate($im, 0, 0, 0);
+    imagecolortransparent($im, $transparent);
+    imagefilledrectangle($im, 10, 10, 29, 29, $black);
+    imagegif($im, $sameSrc);
+    $srcIm = imagecreatefromgif($sameSrc);
+    check_same(imagecolortransparent($srcIm), imagecolorat($srcIm, 0, 0), 'pré-condição: o fundo da fixture é transparente');
+    check(imagecolorat($srcIm, 20, 20) !== imagecolortransparent($srcIm), 'pré-condição: o quadrado da fixture é opaco');
+
+    $sameOut = $dir . '/same-color-out.gif';
+    check(true === ImageVariantService::generate($sameSrc, $sameOut, 20, 20, 'contain'));
+    $outIm = imagecreatefromgif($sameOut);
+    $ti = imagecolortransparent($outIm);
+    check($ti >= 0, 'saída deveria manter o índice transparente');
+    check_same($ti, imagecolorat($outIm, 0, 0), 'fundo deveria continuar transparente');
+    $center = imagecolorat($outIm, 10, 10);
+    check($center !== $ti, 'conteúdo opaco da mesma cor do índice transparente não deveria virar transparente');
+    $rgb = imagecolorsforindex($outIm, $center);
+    check($rgb['red'] < 60 && $rgb['green'] < 60 && $rgb['blue'] < 60, 'conteúdo opaco deveria continuar preto');
+
+    // A mesma coisa quando a cor só nasce no resample: metade preta, metade
+    // branca, com a fronteira no meio de um pixel de destino — a média dá
+    // cinza 128, que é a RGB do índice transparente desta fixture. O pixel
+    // é conteúdo 100% opaco e precisa continuar opaco.
+    $blendSrc = $dir . '/blend-color.gif';
+    $im2 = imagecreate(40, 40);
+    $grayKey = imagecolorallocate($im2, 128, 128, 128);
+    $black2 = imagecolorallocate($im2, 0, 0, 0);
+    $white2 = imagecolorallocate($im2, 255, 255, 255);
+    imagecolortransparent($im2, $grayKey);
+    imagefilledrectangle($im2, 0, 10, 20, 29, $black2);
+    imagefilledrectangle($im2, 21, 10, 39, 29, $white2);
+    imagegif($im2, $blendSrc);
+
+    $blendOut = $dir . '/blend-color-out.gif';
+    check(true === ImageVariantService::generate($blendSrc, $blendOut, 20, 20, 'contain'));
+    $outIm2 = imagecreatefromgif($blendOut);
+    $ti2 = imagecolortransparent($outIm2);
+    check($ti2 >= 0, 'saída deveria manter o índice transparente');
+    check_same($ti2, imagecolorat($outIm2, 0, 0), 'faixa transparente deveria continuar transparente');
+    $seam = imagecolorat($outIm2, 10, 10);
+    check($seam !== $ti2, 'mistura de conteúdo opaco que cai na cor do índice transparente não deveria virar transparente');
+    $rgbSeam = imagecolorsforindex($outIm2, $seam);
+    check($rgbSeam['red'] > 100 && $rgbSeam['red'] < 160, 'pixel da fronteira deveria ser o cinza da mistura preto + branco');
+
+    iv_rrmdir($dir);
+});
+
+test('generate: GIF — borda parcialmente transparente sai opaca na cor do conteúdo', function () {
+    if (!ImageVariantService::gdAvailable()) {
+        return;
+    }
+    $dir = iv_tmp_dir();
+
+    // Quadrado vermelho em deslocamento ímpar (11..28) sobre fundo
+    // transparente de RGB magenta: reduzindo à metade, os pixels da borda
+    // do quadrado cobrem metade conteúdo, metade transparente. GIF não tem
+    // alfa parcial, então esse pixel sai opaco — e na cor do conteúdo, sem
+    // puxar pra RGB do índice transparente (que é arbitrária e virava um
+    // halo roxo aqui).
+    $src = $dir . '/edge.gif';
+    $im = imagecreate(40, 40);
+    $magentaKey = imagecolorallocate($im, 255, 0, 255);
+    $red = imagecolorallocate($im, 255, 0, 0);
+    imagecolortransparent($im, $magentaKey);
+    imagefilledrectangle($im, 11, 11, 28, 28, $red);
+    imagegif($im, $src);
+
+    $out = $dir . '/edge-out.gif';
+    check(true === ImageVariantService::generate($src, $out, 20, 20, 'contain'));
+    $outIm = imagecreatefromgif($out);
+    $ti = imagecolortransparent($outIm);
+    check($ti >= 0, 'saída deveria manter o índice transparente');
+    check_same($ti, imagecolorat($outIm, 4, 10), 'pixel só com fonte transparente deveria continuar transparente');
+
+    // (5,10): borda lateral (50% conteúdo); (5,5): canto (25% conteúdo).
+    foreach ([[5, 10], [5, 5]] as [$x, $y]) {
+        $edge = imagecolorat($outIm, $x, $y);
+        check($edge !== $ti, "pixel de borda ({$x},{$y}) deveria sair opaco");
+        $rgb = imagecolorsforindex($outIm, $edge);
+        check(
+            $rgb['red'] > 200 && $rgb['green'] < 60 && $rgb['blue'] < 60,
+            "pixel de borda ({$x},{$y}) deveria ser vermelho puro, sem mistura com a cor do índice transparente; veio ({$rgb['red']},{$rgb['green']},{$rgb['blue']})"
+        );
+    }
+
+    iv_rrmdir($dir);
+});
+
 test('generate: tipo não suportado (bmp) devolve false, não lança', function () {
     if (!ImageVariantService::gdAvailable()) {
         return;
