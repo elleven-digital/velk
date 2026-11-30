@@ -289,12 +289,20 @@ test('generate: preserva transparência (índice único) em GIF', function () {
     // imagecolortransparent, como todo GIF) — depois do resize, a saída
     // precisa continuar com uma cor transparente e o pixel amostrado
     // precisa bater com esse índice.
+    //
+    // A fonte nasce como imagem de PALETA (imagecreate), não truecolor:
+    // gravar um truecolor em GIF passa pelo quantizador do GD, e o libgd
+    // ligado ao libimagequant (o do pacote php-gd do Debian/Ubuntu)
+    // descarta a cor-chave nessa conversão — a fixture sairia opaca e o
+    // teste falharia sem nem exercitar o serviço. Uma paleta vai pro disco
+    // como está, em qualquer build; a pré-condição abaixo garante isso.
     $transparentSrc = $dir . '/transparent.gif';
-    $im = imagecreatetruecolor(40, 40);
+    $im = imagecreate(40, 40);
     $bg = imagecolorallocate($im, 0, 0, 0);
     imagecolortransparent($im, $bg);
     imagefill($im, 0, 0, $bg);
     imagegif($im, $transparentSrc);
+    check(imagecolortransparent(imagecreatefromgif($transparentSrc)) >= 0, 'pré-condição: a fixture precisa ser um GIF transparente de verdade');
 
     $transparentOut = $dir . '/transparent-out.gif';
     check(true === ImageVariantService::generate($transparentSrc, $transparentOut, 20, 20, 'contain'));
@@ -303,6 +311,29 @@ test('generate: preserva transparência (índice único) em GIF', function () {
     check($ti >= 0, 'saída deveria ter um índice de cor transparente (imagecolortransparent >= 0)');
     $pixel = imagecolorat($outIm, 10, 10);
     check_same($ti, $pixel, 'pixel amostrado deveria bater com o índice transparente após o resize');
+
+    // Caso do mundo real: fundo transparente + conteúdo opaco no meio. O
+    // fundo precisa continuar transparente e o conteúdo, opaco e na cor
+    // certa — pega tanto "o fundo virou cor sólida" (o que acontecia no
+    // libgd com libimagequant) quanto "tudo virou transparente".
+    $mixedSrc = $dir . '/mixed.gif';
+    $im3 = imagecreate(40, 40);
+    $key3 = imagecolorallocate($im3, 0, 255, 0);
+    $red3 = imagecolorallocate($im3, 255, 0, 0);
+    imagecolortransparent($im3, $key3);
+    imagefilledrectangle($im3, 10, 10, 29, 29, $red3);
+    imagegif($im3, $mixedSrc);
+
+    $mixedOut = $dir . '/mixed-out.gif';
+    check(true === ImageVariantService::generate($mixedSrc, $mixedOut, 20, 20, 'contain'));
+    $outIm3 = imagecreatefromgif($mixedOut);
+    $ti3 = imagecolortransparent($outIm3);
+    check($ti3 >= 0, 'fundo transparente + conteúdo opaco: saída deveria manter o índice transparente');
+    check_same($ti3, imagecolorat($outIm3, 0, 0), 'canto (fundo) deveria continuar transparente após o resize');
+    $center3 = imagecolorat($outIm3, 10, 10);
+    check($center3 !== $ti3, 'centro (conteúdo opaco) não deveria virar transparente');
+    $rgb3 = imagecolorsforindex($outIm3, $center3);
+    check($rgb3['red'] > 200 && $rgb3['green'] < 60 && $rgb3['blue'] < 60, 'conteúdo opaco deveria continuar predominantemente vermelho após o resize');
 
     // Fonte opaca sólida, sem cor transparente nenhuma — saída não deveria
     // ganhar transparência do nada, e a cor precisa sobreviver ao resize

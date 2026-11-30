@@ -130,8 +130,10 @@ final class ImageVariantService
      * - GIF: só tem um único índice de cor marcado como transparente (sem
      *   canal alpha). Quando a origem tem essa cor definida, ela é
      *   propagada pro destino (mesma RGB alocada + marcada transparente
-     *   antes do resample) — o resultado continua transparente onde a
-     *   origem era. Nas bordas entre região transparente e opaca pode
+     *   antes do resample; depois dele, a cor-chave ganha alfa 127 real,
+     *   pra sobreviver a qualquer quantizador do GD — ver
+     *   `sealGifTransparency()`) — o resultado continua transparente onde
+     *   a origem era. Nas bordas entre região transparente e opaca pode
      *   sobrar uma leve franja (cor intermediária, não totalmente
      *   transparente) — limitação inerente ao modelo de cor-chave única
      *   do GIF, não um bug. GIF sem transparência sai opaco, sem surpresa.
@@ -201,6 +203,13 @@ final class ImageVariantService
             return false;
         }
 
+        if ($type === IMAGETYPE_GIF) {
+            $dst = self::sealGifTransparency($dst);
+            if ($dst === false) {
+                return false;
+            }
+        }
+
         @mkdir(dirname($destPath), 0775, true);
 
         // Nota: sem imagedestroy($src)/imagedestroy($dst) — desde o PHP 8.0
@@ -261,6 +270,57 @@ final class ImageVariantService
         imagecolortransparent($dst, $c);
         imagealphablending($dst, true);
         imagefill($dst, 0, 0, $c);
+    }
+
+    /**
+     * GIF, depois do resample: devolve um canvas em que a cor-chave tem
+     * ALFA 127 de verdade, e não só a marca de `imagecolortransparent()`.
+     *
+     * Por quê: `imagegif()` converte o truecolor em paleta por dentro, e
+     * quem decide o índice transparente é o quantizador do libgd — que
+     * muda conforme o build:
+     * - quantizador clássico (libgd sem libimagequant — ex.: o do
+     *   Homebrew): compara o pixel inteiro com a cor-chave registrada;
+     * - libimagequant (libgd do Debian/Ubuntu, pacote `php-gd`): ignora a
+     *   cor-chave e só enxerga o alfa de cada pixel. Com a cor-chave
+     *   opaca que `prepGifCanvas()` deixa no canvas, o GIF saía SEM
+     *   índice transparente — fundo transparente virava cor sólida.
+     *
+     * Pixel com a cor-chave registrada E alfa 127 satisfaz os dois. A
+     * troca é feita por `imagecopy()`, que pula os pixels iguais à
+     * cor-chave da origem — sem laço por pixel em PHP: o canvas novo
+     * nasce todo "transparente" e recebe por cima só o que é opaco. Todo
+     * pixel termina ou exatamente na cor-chave (alfa 127) ou totalmente
+     * opaco; nada de alfa parcial, que cada quantizador trataria de um
+     * jeito. No quantizador clássico o arquivo gerado é idêntico, byte a
+     * byte, ao de antes desta etapa.
+     *
+     * Canvas sem cor-chave (origem sem transparência) volta intocado.
+     *
+     * @return \GdImage|false
+     */
+    private static function sealGifTransparency(\GdImage $dst): \GdImage|false
+    {
+        $key = imagecolortransparent($dst);
+        if ($key < 0) {
+            return $dst;
+        }
+
+        $w = imagesx($dst);
+        $h = imagesy($dst);
+        $out = @imagecreatetruecolor($w, $h);
+        if ($out === false) {
+            return false;
+        }
+
+        // Blending desligado: o preenchimento e a cópia gravam o valor
+        // bruto (com o alfa), em vez de compor sobre o que já está lá.
+        imagealphablending($out, false);
+        $c = imagecolorallocatealpha($out, ($key >> 16) & 0xFF, ($key >> 8) & 0xFF, $key & 0xFF, 127);
+        imagefill($out, 0, 0, $c);
+        imagecolortransparent($out, $c);
+
+        return imagecopy($out, $dst, 0, 0, 0, 0, $w, $h) ? $out : false;
     }
 
     /** @return \GdImage|false */
