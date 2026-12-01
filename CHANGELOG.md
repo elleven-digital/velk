@@ -68,6 +68,24 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   key; terms (without `manual_order`) by name, then id; form submissions by
   date, then id, newest first; items (without `manual_order`) in the panel
   list and media in the library by creation date, then id, newest first.
+- **Animated GIFs no longer get image variants.** GD only reads the first
+  frame, so the variant came out frozen. `image_url($id, 'card')` now returns
+  the original, with the animation — uncropped and at full size, and the same
+  goes for `thumb`, in themes and in the panel. `media:variants` counts an
+  animated GIF as skipped, and with `--regen` deletes the frozen variants it
+  already has.
+
+### Fixed
+
+- **Variants of transparent GIFs keep their transparency on Debian/Ubuntu.**
+  With the distro's `php-gd` (libgd built with libimagequant), a transparent
+  background came out as a solid color.
+- **Opaque content in the same color as a GIF's transparent index stays
+  opaque in the variant.** A black outline on a GIF whose transparent index is
+  also black, for example, vanished along with the background.
+- **No more colored fringe around a transparent GIF's variant.** Edge pixels
+  blended with the transparent index's arbitrary color; they now take the
+  content's color.
 
 ### Upgrade notes
 
@@ -86,6 +104,12 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - **`/api` is reserved while `api.enabled` is true:** a page, item type,
   taxonomy or member/store route there must move before turning the API on
   (`schema:validate` lists them).
+- **Sites with GIFs in the media library: run `./bin/velk media:variants
+  --regen` once.** Variants already on disk don't change by themselves: this
+  rebuilds the transparent ones and removes the frozen ones of animated GIFs.
+  It rebuilds the variants of every other image too, so it can take a while.
+  Until then, the old files keep being served. A theme that counts on a
+  variant's size or crop should check how it shows an animated GIF.
 
 ## v3.11.0 - 2026-11-18
 

@@ -650,9 +650,9 @@ before rendering, so deleted media doesn't produce broken `<img>` tags:
 
 ### Image variants
 
-Every uploaded raster image (jpeg/png/gif/webp — never svg) gets a global
-**`thumb`** variant generated at upload time: a 400px box, `contain` fit,
-downscale-only. It's what the admin uses for media previews, and themes
+Every uploaded raster image (jpeg/png/gif/webp — never svg or an animated
+gif, see below) gets a global **`thumb`** variant generated at upload time: a
+400px box, `contain` fit, downscale-only. It's what the admin uses for media previews, and themes
 can request it too: `image_url($id, 'thumb')`. The name `thumb` is
 reserved — a field can't declare its own variant called `thumb`
 (`schema:validate` rejects it).
@@ -692,6 +692,14 @@ SVG uploads are exempt from all of this — they're already scalable, so
 `variants` on an SVG-backed field are never generated; `image_url()` just
 returns the SVG itself regardless of `$size`.
 
+Animated GIFs (more than one frame) are exempt too, `thumb` included: GD only
+reads the first frame, so a variant would come out frozen. `image_url()`
+returns the original, animated but at full size and uncropped, so size the
+`<img>` in CSS (`object-fit: cover` where the layout expects a crop). A
+single-frame GIF gets variants and keeps its transparency — GIF has no partial
+alpha, so a half-transparent edge pixel comes out opaque in the content's
+color.
+
 **Generation is write-time, never lazy.** The thumb is generated at
 upload; field variants are generated when content is saved (page, item,
 option, term) — never on demand at render/URL time (that was the failure
@@ -715,8 +723,9 @@ generation. `'full'` (default) always returns the original.
 declared variant for every image — a superset, so it also covers nested
 repeater/flexible fields and translations that save-time generation
 skips. `--regen` rebuilds files that already exist (use after changing a
-variant's dimensions). Run it after upgrading an existing site to a
-version with this feature, or after editing `variants` in `site.json`.
+variant's dimensions) and deletes the variants an animated GIF still has from
+an older version; without it, animated GIFs just count as skipped. Run it
+after upgrading an existing site to a version with this feature, or after editing `variants` in `site.json`.
 
 ### Forms (admin only)
 
