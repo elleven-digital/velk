@@ -1213,6 +1213,11 @@ $commands = [
      * Idempotent by default — an existing variant file is left alone.
      * --regen forces every declared variant to be rebuilt.
      *
+     * Animated GIFs get no variants (ImageVariantService::generate would
+     * freeze them), so they count as skipped, not failed. With --regen, a
+     * variant left by an older version is deleted, so the original is
+     * served again.
+     *
      * Non-fatal per item: an unreadable source or a failed generate()
      * (ImageVariantService::generate never throws) is counted and
      * skipped, never aborts the run.
@@ -1232,6 +1237,7 @@ $commands = [
         $images = 0;
         $created = 0;
         $skipped = 0;
+        $removed = 0;
         $failed = 0;
         $failures = [];
 
@@ -1256,12 +1262,27 @@ $commands = [
                 }
 
                 $images++;
+                $animated = Velk\Services\ImageVariantService::isAnimatedGif($src);
 
                 foreach ($variants as $name => $spec) {
                     $dest = Velk\Services\ImageVariantService::variantPath($uploadsPath, $name, $media->filename);
 
                     if (is_file($dest) && !$regen) {
                         $skipped++;
+                        continue;
+                    }
+
+                    if ($animated) {
+                        // The name is a directory: a malformed one ("..")
+                        // would point at the original, so never delete there.
+                        if (!is_file($dest) || preg_match('/^[a-z0-9][a-z0-9-]*$/D', (string) $name) !== 1) {
+                            $skipped++;
+                        } elseif (@unlink($dest)) {
+                            $removed++;
+                        } else {
+                            $failed++;
+                            $failures[] = "{$media->filename} ({$name})";
+                        }
                         continue;
                     }
 
@@ -1289,6 +1310,9 @@ $commands = [
         echo "  Images processed: {$images}\n";
         echo "  Generated:        {$created}\n";
         echo "  Skipped:          {$skipped}\n";
+        if ($removed > 0) {
+            echo "  Removed:          {$removed} (animated GIF)\n";
+        }
         echo "  Failed:           {$failed}\n";
 
         if ($failures !== []) {

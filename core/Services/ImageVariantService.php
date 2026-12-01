@@ -143,7 +143,9 @@ final class ImageVariantService
      *   região transparente e opaca, o pixel que mistura as duas sai
      *   opaco, na cor do conteúdo — GIF não tem alfa parcial. GIF sem
      *   transparência sai opaco, sem surpresa. Ver `prepGifCanvas()` e
-     *   `sealGifTransparency()`.
+     *   `sealGifTransparency()`. GIF animado não gera variante (devolve
+     *   `false`, sem tocar no destino): o GD só grava um quadro, então o
+     *   original segue servindo, com a animação.
      * - JPEG: não tem conceito de transparência — canvas opaco comum.
      *
      * Nunca lança — qualquer falha (GD ausente, origem ilegível, tipo não
@@ -170,6 +172,11 @@ final class ImageVariantService
         }
         [$srcW, $srcH, $type] = $info;
         $type = (int) $type;
+
+        // O GD só lê o primeiro quadro: a variante sairia parada.
+        if ($type === IMAGETYPE_GIF && self::isAnimatedGif($srcPath)) {
+            return false;
+        }
 
         $src = self::loadImage($srcPath, $type);
         if ($src === false) {
@@ -332,6 +339,70 @@ final class ImageVariantService
         imagecolortransparent($dst, self::GIF_CLEAR);
 
         return imagecopymerge($out, $dst, 0, 0, 0, 0, $w, $h, 100) ? $out : false;
+    }
+
+    /**
+     * O GIF tem mais de um quadro? Percorre os blocos do arquivo (sem
+     * procurar bytes soltos, que também aparecem em comentários e nos
+     * dados da imagem) e para no segundo quadro. Arquivo cortado ou
+     * malformado conta só os quadros achados até ali; o que não é GIF
+     * devolve `false`.
+     */
+    public static function isAnimatedGif(string $path): bool
+    {
+        $fh = @fopen($path, 'rb');
+        if ($fh === false) {
+            return false;
+        }
+
+        try {
+            $header = (string) fread($fh, 13);
+            if (strlen($header) < 13 || !str_starts_with($header, 'GIF8')) {
+                return false;
+            }
+            self::skipGifPalette($fh, ord($header[10]));
+
+            $frames = 0;
+            while (true) {
+                switch (fgetc($fh)) {
+                    case "\x2C": // imagem: descritor, paleta local, dados
+                        if (++$frames > 1) {
+                            return true;
+                        }
+                        $descriptor = (string) fread($fh, 9);
+                        if (strlen($descriptor) < 9) {
+                            return false;
+                        }
+                        self::skipGifPalette($fh, ord($descriptor[8]));
+                        fgetc($fh); // tamanho inicial do código LZW
+                        break;
+                    case "\x21": // extensão: rótulo e dados
+                        fgetc($fh);
+                        break;
+                    default: // fim do GIF, do arquivo, ou bloco desconhecido
+                        return false;
+                }
+
+                // Sub-blocos de dados: um byte de tamanho cada, até o zero.
+                while (($size = fgetc($fh)) !== false && $size !== "\x00") {
+                    fseek($fh, ord($size), SEEK_CUR);
+                }
+            }
+        } finally {
+            fclose($fh);
+        }
+    }
+
+    /**
+     * Pula a paleta que vem depois de um descritor, se os flags disserem que há uma.
+     *
+     * @param resource $fh
+     */
+    private static function skipGifPalette($fh, int $flags): void
+    {
+        if (($flags & 0x80) !== 0) {
+            fseek($fh, 3 * (2 << ($flags & 0x07)), SEEK_CUR);
+        }
     }
 
     /** @return \GdImage|false */

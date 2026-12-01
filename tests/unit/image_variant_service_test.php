@@ -457,6 +457,99 @@ test('generate: GIF — borda parcialmente transparente sai opaca na cor do cont
     iv_rrmdir($dir);
 });
 
+if (!function_exists('iv_make_gif_frames')) {
+    /**
+     * Monta um GIF com um quadro sólido por cor de `$colors` (o GD não
+     * grava animação): o cabeçalho e a paleta do primeiro quadro, o bloco
+     * de repetição NETSCAPE, um comentário com `$comment` e cada imagem
+     * com a sua paleta local.
+     *
+     * @param list<array{0:int,1:int,2:int}> $colors
+     */
+    function iv_make_gif_frames(string $path, array $colors, string $comment = 'velk'): void
+    {
+        $frames = [];
+        foreach ($colors as $rgb) {
+            $im = imagecreate(40, 40);
+            imagecolorallocate($im, ...$rgb);
+            imagecolorallocate($im, 0, 0, 0);
+            ob_start();
+            imagegif($im);
+            $frames[] = (string) ob_get_clean();
+        }
+
+        // Cada quadro do GD: 13 bytes de cabeçalho, paleta de 2 cores (6
+        // bytes), o bloco de imagem (0x2C) e o fim (0x3B).
+        $gif = 'GIF89a' . substr($frames[0], 6, 13)
+            . "\x21\xFF\x0BNETSCAPE2.0\x03\x01\x00\x00\x00"
+            . "\x21\xFE" . chr(strlen($comment)) . $comment . "\x00";
+        foreach ($frames as $frame) {
+            check_same("\x2C", $frame[19], 'pré-condição: posição do bloco de imagem do GD');
+            $gif .= "\x21\xF9\x04\x04\x32\x00\x00\x00"
+                . substr($frame, 19, 9) . chr(ord($frame[28]) | 0x80)
+                . substr($frame, 13, 6) . substr($frame, 29, -1);
+        }
+        file_put_contents($path, $gif . "\x3B");
+    }
+}
+
+test('generate: GIF animado devolve false e não grava nada (o original segue servindo)', function () {
+    if (!ImageVariantService::gdAvailable()) {
+        return;
+    }
+    $dir = iv_tmp_dir();
+    $src = $dir . '/animated.gif';
+    iv_make_gif_frames($src, [[255, 0, 0], [0, 0, 255]]);
+    check(imagecreatefromgif($src) !== false, 'pré-condição: o GD lê a fixture');
+    check_same(true, ImageVariantService::isAnimatedGif($src));
+
+    foreach (['contain', 'cover', 'crop'] as $fit) {
+        $out = $dir . "/_variants/{$fit}/animated.gif";
+        check_same(false, ImageVariantService::generate($src, $out, 20, 20, $fit), "GIF animado ({$fit})");
+        check(!file_exists($out), "GIF animado ({$fit}) não deveria gravar arquivo");
+    }
+
+    // Uma variante que já exista não é tocada.
+    $existing = $dir . '/existing.gif';
+    file_put_contents($existing, 'x');
+    check_same(false, ImageVariantService::generate($src, $existing, 20, 20, 'contain'));
+    check_same('x', file_get_contents($existing), 'arquivo existente não deveria mudar');
+
+    iv_rrmdir($dir);
+});
+
+test('generate: GIF de um quadro só, mesmo com blocos de animação, continua gerando variante', function () {
+    if (!ImageVariantService::gdAvailable()) {
+        return;
+    }
+    $dir = iv_tmp_dir();
+
+    // Repetição NETSCAPE + controle gráfico + um comentário com bytes que
+    // imitam outro quadro: só a estrutura do arquivo diz quantos são.
+    $src = $dir . '/single.gif';
+    iv_make_gif_frames($src, [[255, 0, 0]], "\x00\x21\xF9\x04\x04\x32\x00\x00\x00\x2C\x00\x00\x00\x00\x28\x00\x28\x00\x00");
+    $out = $dir . '/single-out.gif';
+    check_same(true, ImageVariantService::generate($src, $out, 20, 20, 'contain'));
+    check_same(20, getimagesize($out)[0]);
+    check_same(false, ImageVariantService::isAnimatedGif($src));
+
+    // Outro formato ou arquivo inexistente: nunca é animado.
+    $png = $dir . '/x.png';
+    iv_make_image($png, 20, 20, IMAGETYPE_PNG);
+    check_same(false, ImageVariantService::isAnimatedGif($png));
+    check_same(false, ImageVariantService::isAnimatedGif($dir . '/nao-existe.gif'));
+
+    // Arquivo cortado no meio: nunca lança, e sem segundo quadro não é animado.
+    $bytes = (string) file_get_contents($src);
+    for ($len = 13; $len < strlen($bytes); $len += 3) {
+        $cut = $dir . '/cut.gif';
+        file_put_contents($cut, substr($bytes, 0, $len));
+        check(is_bool(ImageVariantService::generate($cut, $dir . '/cut-out.gif', 20, 20, 'contain')));
+    }
+
+    iv_rrmdir($dir);
+});
+
 test('generate: tipo não suportado (bmp) devolve false, não lança', function () {
     if (!ImageVariantService::gdAvailable()) {
         return;
