@@ -73,7 +73,7 @@ $commands = [
         echo "  cleanup:incomplete-submissions       Drop unfinished multi-step submissions older than --days=30\n";
         echo "  cleanup:registrations                Drop cancelled and never-confirmed registrations older than --days=30\n";
         echo "  i18n:scan                            Scan theme + core for t() calls, register source strings\n";
-        echo "  i18n:scan-admin                      Lint __() usage in core/Admin (+ FieldRenderer, EmailOtpService) against lang/{en,pt,es}.php (CI gate)\n";
+        echo "  i18n:scan-admin                      Lint __() usage in core/Admin (+ FieldRenderer, core/Services, core/Api) against lang/{en,pt,es}.php (CI gate)\n";
         echo "  csp:check                            What strict CSP would block in the theme, plus security.csp in site.json\n";
         echo "\nContent (items — posts, services, etc.):\n";
         echo "  item:types                           List item types defined in site.json\n";
@@ -837,6 +837,53 @@ $commands = [
                 }
             }
         }
+        // API REST. Só liga com `api.enabled === true` (Config::isApiEnabled):
+        // um "true" entre aspas deixaria a API desligada sem aviso.
+        if (array_key_exists('api', $site)) {
+            $api = $site['api'];
+            if (!is_array($api) || ($api !== [] && array_is_list($api))) {
+                $issues[] = '"api" must be an object, e.g. {"enabled": true}.';
+            } elseif (array_key_exists('enabled', $api) && !is_bool($api['enabled'])) {
+                $issues[] = '"api.enabled" must be true or false (unquoted).';
+            }
+        }
+        // Com a API ligada, `/api` e tudo abaixo dele são dela: o ApiKernel
+        // entra antes do painel, dos membros, da loja e do FrontRouter, e uma
+        // página, tipo, taxonomia ou rota ali ficaria inalcançável.
+        if ($app->config->isApiEnabled()) {
+            $reserved = '"/api" is reserved for the REST API (api.enabled); change the path.';
+            $underApi = static function (string $path): bool {
+                $path = '/' . trim($path, '/');
+                return $path === '/api' || str_starts_with($path, '/api/');
+            };
+            foreach (($site['pages'] ?? []) as $key => $page) {
+                $path = Velk\Models\Page::fullPath((string) $key, $app->config);
+                if ($underApi($path)) {
+                    $issues[] = "Page \"{$key}\" (path \"{$path}\"): {$reserved}";
+                }
+            }
+            // Sem `slug`, o endereço usa a chave (Config::itemTypeSlugIn).
+            // Tipo ou taxonomia sem página (has_page: false) não tem endereço.
+            foreach (['item_types' => 'Item type', 'taxonomies' => 'Taxonomy'] as $section => $label) {
+                foreach ((array) ($site[$section] ?? []) as $key => $def) {
+                    if (!is_array($def) || ($def['has_page'] ?? true) === false) {
+                        continue;
+                    }
+                    $slug = trim((string) ($def['slug'] ?? $key), '/');
+                    if ($slug === 'api') {
+                        $issues[] = "{$label} \"{$key}\" (slug \"{$slug}\"): {$reserved}";
+                    }
+                }
+            }
+            foreach (['members' => $app->config->memberRoutes(), 'store' => $app->config->storeRoutes()] as $section => $routes) {
+                foreach ($routes as $routeKey => $routePath) {
+                    if (is_string($routePath) && $underApi($routePath)) {
+                        $issues[] = "{$section}.routes.{$routeKey} (\"{$routePath}\"): {$reserved}";
+                    }
+                }
+            }
+        }
+
         if ($usesRegistration && trim((string) $app->config->get('app.url', '')) === '') {
             $warnings[] = 'APP_URL is empty and a form uses registration: the confirmation link in the e-mail would take its host from the request. Set APP_URL in .env.';
         }
@@ -1539,9 +1586,11 @@ $commands = [
      * and is pure static analysis over the filesystem: no app boot, no
      * DB, so it's cheap enough to run as a CI gate on every change.
      *
-     * Scans core/Admin (recursively) plus core/Services/EmailOtpService.php
-     * and core/FieldRenderer.php (the two files outside core/Admin that also
-     * call __() — EmailOtpService for the OTP/reset-password emails,
+     * Scans core/Admin, core/Services and core/Api (recursively) plus
+     * core/FieldRenderer.php (the files
+     * outside core/Admin that also call __() — EmailOtpService for the
+     * OTP/reset-password emails, ItemService and TermService for the item/term save errors,
+     * ApiError for the REST API error messages,
      * FieldRenderer for the field-widget chrome shared by every admin edit
      * screen) for literal __('key') / __("key") call sites. Reads literal
      * first arguments only — does not evaluate expressions, concatenation,
@@ -1561,15 +1610,17 @@ $commands = [
     'i18n:scan-admin' => function () use ($rootPath) {
         $scanTargets = [
             $rootPath . '/core/Admin',
-            $rootPath . '/core/Services/EmailOtpService.php',
+            $rootPath . '/core/Services',
+            $rootPath . '/core/Api',
             $rootPath . '/core/FieldRenderer.php',
         ];
 
         // Same literal-capture shape as the t() pattern above, swapped to
         // match __(...). Requires the opening quote to immediately follow
         // (mod whitespace) so it never matches a dynamic __($var) call.
-        $literalPattern = '/\b__\(\s*([\'"])((?:\\\\.|(?!\1).)*?)\1/s';
-        $dynamicPattern = '/\b__\(\s*\$/';
+        // __raw() reads the same catalog (params unescaped), so it counts too.
+        $literalPattern = '/\b__(?:raw)?\(\s*([\'"])((?:\\\\.|(?!\1).)*?)\1/s';
+        $dynamicPattern = '/\b__(?:raw)?\(\s*\$/';
 
         $used = [];          // key => list of "relative/path.php:line"
         $dynamicSites = [];  // list of "relative/path.php:line"

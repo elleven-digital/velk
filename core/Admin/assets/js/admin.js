@@ -2451,6 +2451,91 @@ const initCopyLink = (btn) => {
   });
 };
 
+// ── Tokens da API (painel) ─────────────────────────────────────────────────
+// Botão de copiar: `data-copy-value` é o id do elemento cujo texto vai para a
+// área de transferência (o valor de um input, o texto de um bloco). Sem
+// clipboard (HTTP fora do localhost) cai no jeito antigo; sem ele, o prompt
+// mostra o texto para copiar à mão. O texto do aviso vem do servidor, no
+// idioma do painel (`data-copied-label`).
+const initCopyValue = (btn) => {
+  const label = btn.textContent;
+  let timer = null;
+  btn.addEventListener('click', async () => {
+    const source = document.getElementById(btn.dataset.copyValue || '');
+    if (!source) return;
+    const text = 'value' in source ? source.value : source.textContent;
+    let copied = false;
+    try {
+      await navigator.clipboard.writeText(text);
+      copied = true;
+    } catch {
+      if ('select' in source) {
+        source.select();
+      } else {
+        const range = document.createRange();
+        range.selectNodeContents(source);
+        const selection = window.getSelection();
+        selection.removeAllRanges();
+        selection.addRange(range);
+      }
+      try { copied = document.execCommand('copy'); } catch { copied = false; }
+    }
+    if (!copied) {
+      window.prompt(label, text);
+      return;
+    }
+    btn.textContent = btn.dataset.copiedLabel || label;
+    clearTimeout(timer);
+    timer = setTimeout(() => { btn.textContent = label; }, COPY_LINK_FEEDBACK);
+  });
+};
+
+// Grade de permissões: "marcar tudo" por coluna, e `read` acompanha
+// `write`/`delete`. É conveniência — quem garante a regra é o servidor
+// (ApiPermissions::normalize).
+const initPermissionGrid = (table) => {
+  const boxes = (kind) => Array.from(table.querySelectorAll(`[data-permission="${kind}"]`));
+  const syncRead = (row) => {
+    const read = row.querySelector('[data-permission="read"]');
+    if (!read) return;
+    const needs = row.querySelector('[data-permission="write"]:checked, [data-permission="delete"]:checked');
+    if (needs) read.checked = true;
+  };
+  const syncHeads = () => {
+    table.querySelectorAll('[data-check-all]').forEach((head) => {
+      const col = boxes(head.dataset.checkAll);
+      head.checked = col.length > 0 && col.every((box) => box.checked);
+    });
+  };
+  table.addEventListener('change', (e) => {
+    const box = e.target;
+    if (!(box instanceof HTMLInputElement)) return;
+    if (box.dataset.checkAll) {
+      boxes(box.dataset.checkAll).forEach((el) => { el.checked = box.checked; });
+      table.querySelectorAll('[data-permission-row]').forEach(syncRead);
+    } else if (box.dataset.permission) {
+      const row = box.closest('[data-permission-row]');
+      if (row && box.checked) syncRead(row);
+      // Tirar `read` tira o que depende dele.
+      if (row && box.dataset.permission === 'read' && !box.checked) {
+        row.querySelectorAll('[data-permission="write"], [data-permission="delete"]').forEach((el) => { el.checked = false; });
+      }
+    }
+    syncHeads();
+  });
+  syncHeads();
+};
+
+// A data de validade só aparece com "Até uma data". Sem JS fica à vista.
+const initValidityField = (field) => {
+  const select = field.querySelector('[data-validity-select]');
+  const date = field.querySelector('[data-validity-date]');
+  if (!select || !date) return;
+  const sync = () => { date.hidden = select.value !== 'date'; };
+  select.addEventListener('change', sync);
+  sync();
+};
+
 // ── Media search (library page and picker) ─────────────────────────────────
 // Refaz a consulta enquanto se digita e troca só [data-media-results] — a
 // grade, a paginação e as mensagens — sem recarregar. A busca é do servidor
@@ -2795,6 +2880,9 @@ bootEach('[data-sortable-table]', initSortableTable);
 bootEach('[data-media-uploader]', initMediaUploader);
 bootEach('[data-media-search-form]', initMediaSearch);
 bootEach('[data-copy-link]', initCopyLink);
+bootEach('[data-copy-value]', initCopyValue);
+bootEach('[data-permission-grid]', initPermissionGrid);
+bootEach('[data-validity-field]', initValidityField);
 bootEach('[data-media-grid] .media-grid__item', bindGridItem);
 bootEach('[data-media-grid]', initPicker);
 boot(initBlockResult);

@@ -384,8 +384,10 @@ final class FieldRenderer
      * O richtext tem o vazio dele: o editor do painel nunca envia '', e sim
      * `<p></p>`. Sem essa linha, toda aba de tradução em branco gravava um
      * parágrafo vazio que escondia o texto do idioma padrão.
+     *
+     * Público porque o `required` da API (ApiFieldInput) usa a mesma régua.
      */
-    private static function isEmptyTranslationValue(string $type, mixed $value): bool
+    public static function isEmptyTranslationValue(string $type, mixed $value): bool
     {
         return match ($type) {
             'boolean'                         => false,

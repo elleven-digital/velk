@@ -91,6 +91,7 @@ $icon = function (string $name): string {
         'code'       => '<polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/>',
         'user-check' => '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><polyline points="16 11 18 13 22 9"/>',
         'globe'      => '<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/>',
+        'key'        => '<path d="m21 2-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.78 7.78 5.5 5.5 0 0 1 7.78-7.78zm0 0L15.5 7.5m0 0 3 3L22 7l-3-3m-3.5 3.5L19 4"/>',
         'ticket'     => '<path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/><path d="M13 5v2"/><path d="M13 17v2"/><path d="M13 11v2"/>',
         default     => '',
     };
@@ -299,6 +300,12 @@ $icon = function (string $name): string {
                         <a class="nav__link <?= ($currentPathOnly === $selfUrl || $currentPathOnly === $selfUrl . '/') ? 'nav__link--active' : '' ?>" href="<?= e($selfUrl) ?>">
                             <span class="nav__link__icon"><?= $icon('users') ?></span>
                             <span class="nav__link__label"><?= __('nav.my_account') ?></span>
+                        </a>
+                    <?php endif; ?>
+                    <?php if ($authUser?->isAdmin() && $config->isApiEnabled()): ?>
+                        <a class="nav__link <?= $isActive(admin_url('api-tokens')) ? 'nav__link--active' : '' ?>" href="<?= e(admin_url('api-tokens')) ?>">
+                            <span class="nav__link__icon"><?= $icon('key') ?></span>
+                            <span class="nav__link__label"><?= __('nav.api_tokens') ?></span>
                         </a>
                     <?php endif; ?>
                     <?php if ($config->isMembersEnabled()): ?>

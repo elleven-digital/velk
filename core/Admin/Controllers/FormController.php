@@ -12,7 +12,7 @@ use Velk\Models\RegistrationSettings;
 use Velk\Request;
 use Velk\Response;
 use Velk\Services\FormCsv;
-use Velk\Services\FormUploadService;
+use Velk\Services\LeadFile;
 use Velk\Services\PanelFormService;
 use Velk\Services\RegistrationService;
 use Velk\Models\PanelForm;
@@ -998,36 +998,7 @@ final class FormController extends Controller
      */
     private function fileResponse(array $data, string $field): Response
     {
-        $meta = $data[$field] ?? null;
-        if (!is_array($meta) || empty($meta['_file']) || !isset($meta['path'])) {
-            return Response::notFound(__('forms.error_file_not_found'));
-        }
-
-        $abs = FormUploadService::absolutePath((string) $meta['path']);
-        if ($abs === null) {
-            return Response::notFound(__('forms.error_file_not_found'));
-        }
-
-        $mime = (string) ($meta['mime'] ?? 'application/octet-stream');
-        $originalName = (string) ($meta['name'] ?? basename($abs));
-        // CR/LF e aspas fora do nome — evita injeção de header via um nome
-        // de arquivo malicioso. filename* (RFC 5987) cobre acentos (comuns
-        // em nomes pt-BR, ex. "Currículo.pdf") pros navegadores modernos;
-        // filename= plano fica como fallback pros que não leem filename*.
-        $safeName = str_replace(['"', "\r", "\n"], '', $originalName);
-
-        return (new Response())
-            ->header('Content-Type', $mime)
-            ->header(
-                'Content-Disposition',
-                'attachment; filename="' . $safeName . '"; filename*=UTF-8\'\'' . rawurlencode($originalName)
-            )
-            ->header('Content-Length', (string) filesize($abs))
-            // Conteúdo privado enviado por um visitante anônimo (pode ser
-            // PII — currículo, documento) — nunca cacheado por proxy/CDN.
-            ->header('Cache-Control', 'private, no-store')
-            ->stream(function () use ($abs): void {
-                readfile($abs);
-            });
+        return LeadFile::response($data, $field)
+            ?? Response::notFound(__('forms.error_file_not_found'));
     }
 }

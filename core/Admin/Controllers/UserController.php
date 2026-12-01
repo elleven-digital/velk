@@ -205,23 +205,4 @@ final class UserController extends Controller
         $this->app->session->flash('success', __('users.flash_deleted'));
         return Response::redirect(admin_url('users'));
     }
-
-    /**
-     * Gate for user-management actions (create / delete / view list).
-     * Editors hit this and get redirected to the dashboard with a
-     * polite flash — keeps the failure mode obvious if someone has
-     * a bookmark to /admin/users/new from when they were promoted.
-     */
-    private function requireAdmin(Request $request): ?Response
-    {
-        $auth = $this->requireAuth($request);
-        if ($auth !== null) return $auth;
-
-        $user = $this->app->auth->user();
-        if ($user === null || !$user->isAdmin()) {
-            $this->app->session->flash('error', __('users.error_admin_only'));
-            return Response::redirect(admin_url(''));
-        }
-        return null;
-    }
 }

@@ -31,7 +31,7 @@ final class Router
     public function add(string $method, string $pattern, callable|array $handler): void
     {
         $this->routes[$method][] = [
-            'pattern' => $this->compilePattern($pattern),
+            'pattern' => self::compilePattern($pattern),
             'handler' => $handler,
             'raw' => $pattern,
         ];
@@ -55,7 +55,11 @@ final class Router
         throw new \RuntimeException('Invalid route handler.');
     }
 
-    private function compilePattern(string $pattern): string
+    /**
+     * `/items/{type}` e `/items/{id:\d+}` viram regex com grupos nomeados.
+     * Público para o roteador da API usar o mesmo formato de padrão.
+     */
+    public static function compilePattern(string $pattern): string
     {
         $regex = preg_replace_callback(
             // A restrição pode ter quantificador entre chaves (`{64}`,

@@ -9,7 +9,8 @@ use Velk\FieldRenderer;
 use Velk\Models\Page;
 use Velk\Request;
 use Velk\Response;
-use Velk\Services\VariantService;
+use Velk\Services\PageService;
+use Velk\Services\ValidationException;
 
 final class PageController extends Controller
 {
@@ -80,33 +81,28 @@ final class PageController extends Controller
             $csrf = $this->verifyCsrfOrFail($request);
             if ($csrf !== null) return $csrf;
 
+            // A regra de gravação mora no PageService (o mesmo da API): aqui
+            // o POST vira `$data` e o erro vira o flash de sempre.
             $allDefs = array_merge($fieldDefs, $seoFields);
             $values = FieldRenderer::collect($allDefs, $request->post['fields'] ?? []);
-            VariantService::ensureForFields($allDefs, $values);
-            Page::upsert($key, (string) ($config['label'] ?? $key), $values);
+            $data = ['fields' => $values];
 
-            // i18n Phase 3 — JSON pages have title/url from site.json,
-            // but translations live in DB (per user design choice
-            // — all translations admin-managed, never in JSON). Re-
-            // fetch the row after upsert to get its DB id, then push
-            // the translation columns separately.
+            // i18n Phase 3 — JSON pages have title/url from site.json, but
+            // translations live in DB (all translations admin-managed, never
+            // in JSON).
             if ($this->app->config->isI18nEnabled()) {
-                $row = Page::findByKey($key);
-                if ($row !== null) {
-                    [$titleTrans, $slugTrans, $fieldsTrans] = $this->collectPageTranslations(
-                        $request,
-                        $allDefs,
-                        $values,
-                        $row->titleTranslations,
-                        $row->slugTranslations,
-                        $row->fieldsTranslations
-                    );
-                    $row->saveTranslations($titleTrans, $slugTrans, $fieldsTrans);
-                }
+                $data += $this->collectPageTranslationUpdates($request, $allDefs, $values);
+            }
+
+            try {
+                $result = PageService::updateJson($key, $config, $data);
+            } catch (ValidationException $e) {
+                $this->app->session->flash('error', $e->getMessage());
+                return Response::redirect(admin_url('pages'));
             }
 
             $this->app->session->flash('success', __('pages.flash_updated'));
-            $this->flashSlugConflicts(SlugConflicts::forPage($key, $this->app->config));
+            $this->flashSlugConflicts($result->slugConflicts);
             return Response::redirect(admin_url('pages/' . $key));
         }
 
@@ -150,68 +146,34 @@ final class PageController extends Controller
             if ($csrf !== null) return $csrf;
 
             $values['title'] = trim((string) ($request->post['title'] ?? ''));
-            $values['slug'] = self::sanitizeSlug((string) ($request->post['slug'] ?? ''));
+            $values['slug'] = PageService::sanitizeSlug((string) ($request->post['slug'] ?? ''));
             $values['template'] = (string) ($request->post['template'] ?? $templateKey);
             $values['parent'] = trim((string) ($request->post['parent'] ?? ''));
 
-            // Validate the chosen template still exists. Allow switching
-            // templates — fields just get re-collected against the new
-            // schema. Values keyed to fields that no longer exist are
-            // silently dropped (FieldRenderer::collect only sees defs).
+            // A regra de gravação mora no PageService (o mesmo da API). Os
+            // campos são coletados contra o template ESCOLHIDO (trocar de
+            // template re-coleta contra o schema novo); template inexistente
+            // o serviço recusa. Cada erro vai para o campo dele.
             $newTpl = $this->app->config->pageTemplate($values['template']);
-            if ($newTpl === null) {
-                $errors['template'] = __('pages.error_invalid_template');
+            $allDefs = array_merge(
+                $this->app->config->resolveFields((array) ($newTpl['fields'] ?? [])),
+                $seoFields
+            );
+            $fieldValues = FieldRenderer::collect($allDefs, $request->post['fields'] ?? []);
+            $data = $values + ['fields' => $fieldValues];
+            if ($this->app->config->isI18nEnabled()) {
+                $data += $this->collectPageTranslationUpdates($request, $allDefs, $fieldValues);
             }
 
-            if ($values['title'] === '') {
-                $errors['title'] = __('pages.error_title_required');
-            }
-            if ($values['slug'] === '') {
-                $errors['slug'] = __('pages.error_slug_required');
-            } else {
-                $err = $this->validateSlug($values['slug'], $page->id, $values['parent']);
-                if ($err !== null) $errors['slug'] = $err;
-            }
-            $parentErr = $this->validateParent($values['parent'], $page->key);
-            if ($parentErr !== null) $errors['parent'] = $parentErr;
-
-            if ($errors === []) {
-                $effectiveDefs = $this->app->config->resolveFields((array) ($newTpl['fields'] ?? []));
-                $allDefs = array_merge($effectiveDefs, $seoFields);
-                $fieldValues = FieldRenderer::collect($allDefs, $request->post['fields'] ?? []);
-                VariantService::ensureForFields($allDefs, $fieldValues);
-
-                $extra = [];
-                if ($this->app->config->isI18nEnabled()) {
-                    [$titleTrans, $slugTrans, $fieldsTrans] = $this->collectPageTranslations(
-                        $request,
-                        $allDefs,
-                        $fieldValues,
-                        $page->titleTranslations,
-                        $page->slugTranslations,
-                        $page->fieldsTranslations
-                    );
-                    $extra = [
-                        'title_translations'  => $titleTrans,
-                        'slug_translations'   => $slugTrans,
-                        'fields_translations' => $fieldsTrans,
-                    ];
-                }
-
-                $page->saveCustom(
-                    $values['title'],
-                    $values['slug'],
-                    $values['template'],
-                    $fieldValues,
-                    $values['parent'] === '' ? null : $values['parent'],
-                    $extra
-                );
-
+            try {
+                $result = PageService::updateCustom($page, $data);
                 $this->app->session->flash('success', __('pages.flash_updated'));
-                $this->flashSlugConflicts(SlugConflicts::forPage($page->key, $this->app->config));
+                $this->flashSlugConflicts($result->slugConflicts);
                 // page_key is stable (decoupled from the slug), so the admin
                 // edit URL doesn't change when the slug is renamed.
                 return Response::redirect(admin_url('pages/' . $page->key));
+            } catch (ValidationException $e) {
+                $errors = $e->errors;
             }
         }
 
@@ -246,37 +208,27 @@ final class PageController extends Controller
     }
 
     /**
-     * Collect title/slug/fields translation bundles from the POST, MERGED
-     * into the existing stored translations. Shared by editJsonPage and
-     * editCustomPage so the translation-input handling is in one place.
-     * Returns [titleT, slugT, fieldsT] — each the FULL, ready-to-save map.
+     * Collect the per-language title/slug/fields updates from the POST.
+     * Shared by editJsonPage and editCustomPage so the translation-input
+     * handling is in one place. Returns the `*_translations` keys PageService
+     * takes; the service merges them over the stored translations.
      *
      * MERGE, not replace: only languages actually PRESENT in the POST
      * (array_key_exists on each *_translations[lang] input, not just
      * non-empty) are touched — a language whose panel wasn't submitted
      * (disabled at render time, or a trimmed/tampered form) keeps its
-     * existing stored translation instead of being silently wiped.
+     * existing stored translation instead of being silently wiped. A
+     * present-but-empty one is null = remove that language.
      *
      * $defaultValues is the default-language collect() output — needed so
      * translationOverrides can drop no-op booleans (and empty media) that
-     * would otherwise shadow the default on read. $existingTitle/
-     * $existingSlug/$existingFields are the page's CURRENT stored maps
-     * (e.g. $row->titleTranslations) — the merge base.
+     * would otherwise shadow the default on read.
      *
      * @param array<string,mixed> $defaultValues
-     * @param array<string,string> $existingTitle
-     * @param array<string,string> $existingSlug
-     * @param array<string,array<string,mixed>> $existingFields
-     * @return array{0: array<string,string>, 1: array<string,string>, 2: array<string,array<string,mixed>>}
+     * @return array{title_translations: array<string,?string>, slug_translations: array<string,?string>, fields_translations: array<string,?array<string,mixed>>}
      */
-    private function collectPageTranslations(
-        Request $request,
-        array $fieldDefs,
-        array $defaultValues,
-        array $existingTitle,
-        array $existingSlug,
-        array $existingFields
-    ): array {
+    private function collectPageTranslationUpdates(Request $request, array $fieldDefs, array $defaultValues): array
+    {
         $defaultLang = $this->app->config->defaultLanguage();
         $titleUpdates = [];
         $slugUpdates = [];
@@ -296,7 +248,7 @@ final class PageController extends Controller
 
             if (array_key_exists($lang->code, $postedSlugs)) {
                 $s = trim((string) $postedSlugs[$lang->code]);
-                $slugUpdates[$lang->code] = $s !== '' ? self::sanitizeSlug($s) : null;
+                $slugUpdates[$lang->code] = $s !== '' ? $s : null;
             }
 
             if (array_key_exists($lang->code, $postedFields)) {
@@ -310,9 +262,9 @@ final class PageController extends Controller
         }
 
         return [
-            self::mergeTranslations($existingTitle, $titleUpdates),
-            self::mergeTranslations($existingSlug, $slugUpdates),
-            self::mergeTranslations($existingFields, $fieldsUpdates),
+            'title_translations' => $titleUpdates,
+            'slug_translations' => $slugUpdates,
+            'fields_translations' => $fieldsUpdates,
         ];
     }
 
@@ -342,36 +294,22 @@ final class PageController extends Controller
             if ($csrf !== null) return $csrf;
 
             $values['title'] = trim((string) ($request->post['title'] ?? ''));
-            $values['slug'] = self::sanitizeSlug((string) ($request->post['slug'] ?? ''));
+            $values['slug'] = PageService::sanitizeSlug((string) ($request->post['slug'] ?? ''));
             $values['template'] = (string) ($request->post['template'] ?? '');
             $values['parent'] = trim((string) ($request->post['parent'] ?? ''));
 
-            if ($values['title'] === '') {
-                $errors['title'] = __('pages.error_title_required');
-            }
+            // A regra de gravação mora no PageService (o mesmo da API). Slug
+            // vazio ele deriva do título; aqui só o deriva para o formulário
+            // reaparecer com o slug sugerido quando algum campo falha.
             if ($values['slug'] === '') {
-                // Empty after sanitization → try to derive from title.
-                $values['slug'] = self::sanitizeSlug($values['title']);
-                if ($values['slug'] === '') {
-                    $errors['slug'] = __('pages.error_slug_required_chars');
-                }
+                $values['slug'] = PageService::sanitizeSlug($values['title']);
             }
-            if ($values['slug'] !== '' && !isset($errors['slug'])) {
-                $err = $this->validateSlug($values['slug'], null, $values['parent']);
-                if ($err !== null) $errors['slug'] = $err;
-            }
-            if (!isset($pageTemplates[$values['template']])) {
-                $errors['template'] = __('pages.error_choose_valid_template');
-            }
-            $parentErr = $this->validateParent($values['parent'], null);
-            if ($parentErr !== null) $errors['parent'] = $parentErr;
 
-            if ($errors === []) {
-                $page = Page::createCustom(
-                    $values['slug'],
+            try {
+                $page = PageService::createCustom(
                     $values['title'],
+                    $values['slug'],
                     $values['template'],
-                    [],
                     $values['parent'] === '' ? null : $values['parent']
                 );
                 $this->app->session->flash('success', __('pages.flash_created'));
@@ -380,6 +318,8 @@ final class PageController extends Controller
                 // collision), not the slug — which is now unique only among
                 // siblings.
                 return Response::redirect(admin_url('pages/' . $page->key));
+            } catch (ValidationException $e) {
+                $errors = $e->errors;
             }
         }
 
@@ -412,82 +352,6 @@ final class PageController extends Controller
     }
 
     /**
-     * Slug validator shared by create() and editCustomPage(). Returns
-     * null on success, or an error message string. `$excludeId` skips
-     * the page's own row when validating against existing slugs (so
-     * "save without changing slug" doesn't false-positive).
-     */
-    private function validateSlug(string $slug, ?int $excludeId, string $parentKey): ?string
-    {
-        if (!preg_match('/^[a-z0-9]+(?:-[a-z0-9]+)*$/', $slug)) {
-            return __('pages.error_slug_invalid_chars');
-        }
-
-        // 1. Collision between custom SIBLINGS (same parent): the URL would
-        //    be identical. The slug is now unique only among siblings, not
-        //    across the whole site.
-        foreach (Page::siblingsWithSlug($parentKey, $slug) as $sibling) {
-            if ($sibling->id !== $excludeId) {
-                return __('pages.error_slug_sibling_exists', ['slug' => $slug]);
-            }
-        }
-
-        // 2. Collision of the FULL URL with a site.json page.
-        $parentPath = $parentKey === '' ? '' : rtrim(Page::fullPath($parentKey, $this->app->config), '/');
-        $newPath = $parentPath . '/' . $slug;
-        foreach ($this->app->config->pages() as $jsonKey => $jsonPage) {
-            if (Page::fullPath((string) $jsonKey, $this->app->config) === $newPath) {
-                return __('pages.error_url_used_by_json', ['url' => $newPath]);
-            }
-        }
-
-        // 3. At the root level, the slug can't collide with the prefix of a
-        //    content type or taxonomy (they share the URL's root namespace).
-        if ($parentKey === '') {
-            foreach ($this->app->config->itemTypes() as $type => $def) {
-                if (trim((string) ($def['slug'] ?? $type), '/') === $slug) {
-                    return __('pages.error_slug_used_by_type', ['slug' => $slug, 'type' => $type]);
-                }
-            }
-            foreach ($this->app->config->taxonomies() as $tax => $def) {
-                if (trim((string) ($def['slug'] ?? $tax), '/') === $slug) {
-                    return __('pages.error_slug_used_by_taxonomy', ['slug' => $slug, 'tax' => $tax]);
-                }
-            }
-        }
-
-        return null;
-    }
-
-    /**
-     * Validates the chosen parent page: it must exist (JSON or custom) and
-     * cannot be the page itself or one of its descendants (anti-cycle).
-     * '' = root (no parent), always valid. Returns an error or null.
-     */
-    private function validateParent(string $parentKey, ?string $selfKey): ?string
-    {
-        if ($parentKey === '') return null;
-
-        $isJson = $this->app->config->page($parentKey) !== null;
-        if (!$isJson) {
-            $parent = Page::findByKey($parentKey);
-            if ($parent === null || !$parent->isCustom()) {
-                return __('pages.error_invalid_parent');
-            }
-        }
-
-        if ($selfKey !== null) {
-            if ($parentKey === $selfKey) {
-                return __('pages.error_self_parent');
-            }
-            if (in_array($parentKey, Page::descendantKeys($selfKey, $this->app->config), true)) {
-                return __('pages.error_parent_cycle');
-            }
-        }
-        return null;
-    }
-
-    /**
      * Options for the "Parent page" dropdown: all pages (JSON + custom) as
      * page_key => label, except the 404 page, the page itself, and its
      * descendants (when $selfKey is given, i.e. while editing).
@@ -516,26 +380,5 @@ final class PageController extends Controller
             $opts[$cp->key] = $cp->title;
         }
         return $opts;
-    }
-
-    /**
-     * Convert a user string into a URL-safe slug. Mirrors the
-     * Content.php slugify approach: transliterate accents to ASCII
-     * when iconv is available, lowercase, collapse non-alphanumerics
-     * into single hyphens, trim hyphens from the edges.
-     */
-    private static function sanitizeSlug(string $s): string
-    {
-        $s = trim($s);
-        if (function_exists('iconv')) {
-            $converted = @iconv('UTF-8', 'ASCII//TRANSLIT//IGNORE', $s);
-            if (is_string($converted) && $converted !== '') {
-                $s = $converted;
-            }
-        }
-        $s = strtolower($s);
-        $s = preg_replace('/[^a-z0-9]+/', '-', $s) ?? '';
-        $s = trim($s, '-');
-        return $s;
     }
 }

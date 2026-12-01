@@ -92,7 +92,7 @@ final class MediaService
         // Limite por categoria — o mime precisa vir antes pra saber qual vale.
         $maxSize = self::maxSizeFor($mime);
         if ($size > $maxSize) {
-            throw new \RuntimeException(sprintf(
+            throw new MediaTooLargeException(sprintf(
                 'Arquivo muito grande (máximo %d MB para %s).',
                 (int) round($maxSize / 1024 / 1024),
                 self::CATEGORY_LABELS[\Velk\Models\Media::categoryOf($mime)] ?? 'este tipo'
@@ -171,6 +171,33 @@ final class MediaService
             'width' => $width,
             'height' => $height,
         ]);
+    }
+
+    /**
+     * Grava o alt da mídia. O alt padrão sempre é gravado (vazio vira NULL);
+     * `$altTranslations` é o mapa completo por idioma que substitui o atual
+     * (idioma vazio sai), e null não mexe nele. Devolve a mídia recarregada.
+     *
+     * @param array<string,mixed>|null $altTranslations
+     */
+    public function setAlt(Media $media, ?string $alt, ?array $altTranslations): Media
+    {
+        // Valida tudo antes de gravar qualquer coisa. alt é VARCHAR(500).
+        $alt = TextRules::text('alt', $alt, 500);
+        $translations = $altTranslations === null
+            ? null
+            : TextRules::translations('alt_translations', $altTranslations);
+
+        // As duas gravações valem juntas ou nenhuma (nenhum chamador está
+        // dentro de outra transação: Database::transaction não é reentrante).
+        App::instance()->db->transaction(function ($db) use ($media, $alt, $translations): void {
+            $db->update('media', ['alt' => $alt === '' ? null : $alt], ['id' => $media->id]);
+            if ($translations !== null) {
+                $media->setAltTranslations(array_filter($translations, fn($v) => $v !== null));
+            }
+        });
+
+        return Media::find($media->id) ?? $media;
     }
 
     /**

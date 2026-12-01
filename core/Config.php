@@ -300,6 +300,15 @@ final class Config
         return null;
     }
 
+    /**
+     * API REST: só liga com `site.json → api.enabled === true` (booleano
+     * estrito; "yes" ou 1 não contam).
+     */
+    public function isApiEnabled(): bool
+    {
+        return ($this->site['api']['enabled'] ?? null) === true;
+    }
+
     // ─── Site members ──────────────────────────────────────────────
     //
     // Members are an opt-in feature. When `site.json → members.enabled`

@@ -19,6 +19,13 @@ AddDefaultCharset UTF-8
 <IfModule mod_rewrite.c>
     RewriteEngine On
 
+    # ─── Pass the Authorization header to PHP ───────────────────────────
+    # PHP-CGI/FPM on many shared hosts drops `Authorization`, and the REST
+    # API (/api/v1) reads its `Bearer velk_...` token from it. This copies
+    # the header into an environment variable PHP can see. (Velk also
+    # accepts the token in `X-Velk-Token` for hosts where this still fails.)
+    RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+
     # ─── Block dot-directories and dotfiles anywhere in the path ─────────
     # Catches more than the FilesMatch block below: that one matches by
     # *basename*, so it blocks `/.env` but NOT `/.git/config` or

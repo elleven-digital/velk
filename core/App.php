@@ -193,6 +193,9 @@ final class App
         $this->router->get('/uploads/{path:.+}', [UploadController::class, 'serve']);
         $this->router->get('/theme/{path:.+}', [ThemeAssetController::class, 'serve']);
         $this->router->post('/forms/{id}', [PublicFormController::class, 'submit']);
+        // API REST (`/api/v1`, só com `api.enabled`): antes do painel e do
+        // FrontRouter, para nenhuma página do tema sombrear a API.
+        \Velk\Api\ApiKernel::register($this->router, $this->config);
         AdminRouter::register($this->router, $this->config);
         // Member routes register BEFORE FrontRouter so the configured
         // member URLs can't be shadowed by a page with the same path.
@@ -227,8 +230,11 @@ final class App
     /**
      * Resolve the URL prefix when Velk is mounted under a subdirectory.
      * Precedence: explicit `app.base_path` config → autodetect from SCRIPT_NAME → "".
+     *
+     * Public for the API's maintenance response (index.php), which runs when
+     * the boot stopped before `$basePath` was set.
      */
-    private function resolveBasePath(): string
+    public function resolveBasePath(): string
     {
         $configured = $this->config->get('app.base_path');
         if (is_string($configured)) {

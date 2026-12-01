@@ -1,0 +1,39 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Velk\Services;
+
+use Velk\App;
+use Velk\Models\Option;
+
+/** A regra de gravação de um grupo de opções (painel e API). */
+final class OptionService
+{
+    /**
+     * Grava o grupo `$key`. `$values` são os valores completos e já coletados
+     * do grupo. `$translationUpdates` é por idioma: um mapa de campos grava,
+     * null remove o idioma; só os idiomas presentes são tocados. Grupo com
+     * `translatable: false`, ou site sem i18n, ignora as traduções.
+     *
+     * @param array<string,mixed> $values
+     * @param array<string,mixed|null> $translationUpdates
+     */
+    public static function save(string $key, array $values, array $translationUpdates): void
+    {
+        $config = App::instance()->config;
+        $pageDef = $config->optionGroup($key);
+        if ($pageDef === null) {
+            throw new ValidationException(['key' => __('options.error_not_found', ['key' => $key])]);
+        }
+
+        $fieldDefs = $config->resolveFields((array) ($pageDef['fields'] ?? []));
+        VariantService::ensureForFields($fieldDefs, $values);
+        Option::setGroup($key, $values);
+
+        // Um grupo `translatable: false` (o de assinaturas) não grava traduções.
+        if ($config->isI18nEnabled() && ($pageDef['translatable'] ?? true) !== false) {
+            Option::setTranslations($key, Translations::merge(Option::getTranslations($key), $translationUpdates));
+        }
+    }
+}

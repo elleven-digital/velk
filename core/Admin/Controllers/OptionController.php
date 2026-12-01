@@ -8,7 +8,7 @@ use Velk\FieldRenderer;
 use Velk\Models\Option;
 use Velk\Request;
 use Velk\Response;
-use Velk\Services\VariantService;
+use Velk\Services\OptionService;
 
 final class OptionController extends Controller
 {
@@ -37,14 +37,12 @@ final class OptionController extends Controller
             if ($csrf !== null) return $csrf;
 
             $newValues = FieldRenderer::collect($fieldDefs, $request->post['fields'] ?? []);
-            VariantService::ensureForFields($fieldDefs, $newValues);
-            Option::setGroup($key, $newValues);
 
             // i18n Phase 3 — collect per-language translation bundles.
+            $updates = [];
             if ($i18n) {
                 $defaultLang = $this->app->config->defaultLanguage();
                 $postedTranslations = (array) ($request->post['fields_translations'] ?? []);
-                $updates = [];
 
                 foreach (\Velk\Models\Language::all(onlyEnabled: true) as $lang) {
                     if ($lang->code === $defaultLang) continue;
@@ -59,8 +57,8 @@ final class OptionController extends Controller
                     $f = FieldRenderer::translationOverrides($fieldDefs, $f, $newValues);
                     $updates[$lang->code] = $f !== [] ? $f : null;
                 }
-                Option::setTranslations($key, self::mergeTranslations($translations, $updates));
             }
+            OptionService::save($key, $newValues, $updates);
 
             $this->app->session->flash('success', __('options.flash_saved'));
             return Response::redirect(admin_url('options/' . $key));

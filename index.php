@@ -13,13 +13,19 @@ try {
     header('Cache-Control: no-store');
     echo Velk\Setup::renderRequired($e);
 } catch (Velk\MaintenanceException $e) {
-    http_response_code(503);
-    header('Content-Type: text/html; charset=UTF-8');
-    header('Cache-Control: no-store');
-    if ($e->mode === 'updating') {
-        header('Retry-After: 3');
+    // A API responde em JSON (503 `maintenance`); o resto vê a página HTML.
+    $apiResponse = Velk\Api\ApiKernel::maintenanceResponse($e->mode);
+    if ($apiResponse !== null) {
+        $apiResponse->send();
+    } else {
+        http_response_code(503);
+        header('Content-Type: text/html; charset=UTF-8');
+        header('Cache-Control: no-store');
+        if ($e->mode === 'updating') {
+            header('Retry-After: 3');
+        }
+        echo Velk\Maintenance::render($e->mode);
     }
-    echo Velk\Maintenance::render($e->mode);
 } catch (\Throwable $e) {
     // Last-resort net: anything not already handled above (a PDO error
     // mid-request, a TypeError in a theme template, ...) lands here

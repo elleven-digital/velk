@@ -136,7 +136,7 @@ final class Page
      */
     public static function allCustom(int $limit = 0, int $offset = 0): array
     {
-        $sql = 'SELECT * FROM pages WHERE template IS NOT NULL ORDER BY title ASC';
+        $sql = 'SELECT * FROM pages WHERE template IS NOT NULL ORDER BY title ASC, page_key ASC';
         if ($limit > 0) {
             $sql .= ' LIMIT ' . (int) $limit . ' OFFSET ' . (int) $offset;
         }
@@ -660,7 +660,8 @@ final class Page
     {
         $reserved = ['new', 'delete'];
         $config = App::instance()->config;
-        $root = $base !== '' ? $base : 'pagina';
+        // page_key é VARCHAR(100): corta a base para sobrar espaço ao sufixo.
+        $root = $base !== '' ? rtrim(substr($base, 0, 90), '-') : 'pagina';
         $key = $root;
         $n = 1;
         while (

@@ -3,6 +3,90 @@
 All notable changes to Velk are documented in this file. Format loosely
 follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## Unreleased
+
+> **One database migration** (new table `api_tokens`; applied on the first web
+> request, or by `./bin/velk migrate`). The REST API is **off by default**: a
+> site that doesn't turn it on gets no new routes and no new menu — but read
+> **Changed** (a few panel validations are stricter) and **Upgrade notes**
+> (a line for the live `.htaccess`).
+
+### Added
+
+- **REST API at `/api/v1`, off by default.** Turn it on with
+  `"api": {"enabled": true}` in `site.json`. Server-to-server JSON for
+  reading and editing items, pages (including creating and deleting custom
+  pages), media (multipart upload), taxonomy terms and option groups, and for
+  reading form submissions and registrations (with their uploaded files),
+  plus `GET /api/v1/schema` with the structure the token can reach. Writes go
+  through the same rules as the panel (new `ItemService`, `PageService`,
+  `TermService` and `OptionService`, which the panel controllers now use too).
+  - **Tokens** (`velk_` + 40 characters, only the hash stored, shown once)
+    are managed by admins in **API tokens** (**Tokens da API** in pt) in the
+    panel sidebar — name, description (up to 2,000 characters), validity (never, 30/90 days, 1 year or a date), and
+    permissions per area (`items:{type}`, `pages`, `media`, `terms:{taxonomy}`,
+    `options:{group}`, `forms:{id}`) and action (`read`, `write`, `delete`).
+    Areas are explicit: a type added later isn't in old tokens. Deleting a
+    token revokes it at once.
+  - Authentication by `Authorization: Bearer`, `REDIRECT_HTTP_AUTHORIZATION`
+    or `X-Velk-Token`; never by the panel session. HTTPS only, except on local
+    hosts. 30 failed tokens in 10 minutes lock the client IP for a while (429).
+  - The record format is the same for reading and writing, so GET → PATCH of
+    the whole object back is safe. PATCH is partial; `translations` merge
+    field by field (`"en": null` removes a language); `required` fields are
+    enforced on the server; every field type is validated, with errors per
+    field path (`fields.itens.1.titulo`).
+    Writing `fields` or `seo` erases stored keys no field declares any more,
+    as the panel does; switching `template` keeps a field with the same name
+    and shape in both templates. A record whose per-template template left
+    `site.json` refuses fields (422) until another one is chosen.
+  - **Richtext coming through the API is cleaned** (an allowlist of what the
+    panel editor produces; scripts, iframes, `on*`/`style` attributes and
+    `javascript:` URLs go) and the response carries a `richtext_cleaned`
+    warning. Other fields are stored as sent, as in the panel — see the theme
+    author warning in AGENTS.md, "REST API".
+  - Full reference — routes, field formats, error codes, `curl` examples — in
+    AGENTS.md, "REST API".
+- **`schema:validate` checks `api`:** a non-object `api` or a non-boolean
+  `api.enabled` is an error, and with the API on, a `site.json` page whose
+  path is `/api` or under it, an item type or taxonomy with the slug `api`, or
+  a member or store route under `/api` is an error (it would be unreachable).
+
+### Changed
+
+- **A term from another taxonomy on an item is now a validation error** in
+  the panel too. Before, a tampered post could write it silently.
+- **With the API on, the panel refuses the slug `api` for a top-level custom
+  page** (`/api` belongs to the API).
+- **Over-long text is a validation error instead of a database error:**
+  title, name, slug and template longer than 255 characters (a page slug 200,
+  a page template 100) and a media alt longer than 500. Only the failure
+  changes — MySQL strict already refused those values; now the screen shows a
+  field error instead of failing to save. A non-string value in those fields
+  (only reachable by a tampered post) is a validation error too.
+- **Ties in list order are now deterministic:** custom pages by title, then
+  key; terms (without `manual_order`) by name, then id; form submissions by
+  date, then id, newest first; items (without `manual_order`) in the panel
+  list and media in the library by creation date, then id, newest first.
+
+### Upgrade notes
+
+- **Run `./bin/velk migrate`** (or open any page) for the `api_tokens` table.
+- **Add the `Authorization` line to the live `.htaccess`** of sites that will
+  use the API. The upgrade never overwrites `.htaccess`, and many
+  Apache/PHP-FPM hosts drop the header without it. Right after
+  `RewriteEngine On`:
+
+  ```apache
+  RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+  ```
+
+  `.htaccess.example` already has it. Where the header still doesn't reach
+  PHP, send the token in `X-Velk-Token`.
+- **`/api` is reserved while `api.enabled` is true:** a page, item type,
+  taxonomy or member/store route there must move before turning the API on
+  (`schema:validate` lists them).
+
 ## v3.11.0 - 2026-11-18
 
 > **Two database migrations** (three new tables, `registrations`,

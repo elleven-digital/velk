@@ -4,12 +4,12 @@ declare(strict_types=1);
 
 namespace Velk\Admin\Controllers;
 
-use Velk\Admin\SlugConflicts;
 use Velk\FieldRenderer;
 use Velk\Models\Term;
 use Velk\Request;
 use Velk\Response;
-use Velk\Services\VariantService;
+use Velk\Services\TermService;
+use Velk\Services\ValidationException;
 use Velk\TemplateResolver;
 
 final class TermController extends Controller
@@ -90,78 +90,43 @@ final class TermController extends Controller
             $csrf = $this->verifyCsrfOrFail($request);
             if ($csrf !== null) return $csrf;
 
-            $name = trim((string) ($request->post['name'] ?? ''));
-            $slug = trim((string) ($request->post['slug'] ?? ''));
-
-            // List mode: template selection is mandatory and the key must
-            // exist. This needs to stay the first validation in the block —
-            // before ANY save, including the round-trip further below.
-            if ($mode === 'list') {
-                $options = TemplateResolver::options($config);
-                if ($selectedTemplate === null || !isset($options[$selectedTemplate])) {
-                    $this->app->session->flash('error', __('terms.error_choose_template'));
-                    return Response::redirect($request->server['REQUEST_URI'] ?? admin_url("taxonomies/{$taxonomy}"));
-                }
-            }
-
-            // Parent term (only when the taxonomy is hierarchical). Validates:
-            // it exists, is of the same taxonomy, and is not the term itself
-            // nor one of its descendants.
-            $hierarchical = $this->app->config->isTaxonomyHierarchical($taxonomy);
-            $parentId = null;
-            if ($hierarchical) {
+            // A regra de gravação mora no TermService (o mesmo da API). Aqui
+            // o POST vira `$data`, e o erro de validação vira o flash e o
+            // redirect de sempre.
+            $data = [
+                'name' => trim((string) ($request->post['name'] ?? '')),
+                'slug' => trim((string) ($request->post['slug'] ?? '')),
+                'template' => $selectedTemplate,
+            ];
+            if ($this->app->config->isTaxonomyHierarchical($taxonomy)) {
                 $rawParent = trim((string) ($request->post['parent_id'] ?? ''));
-                $parentId = $rawParent === '' ? null : (int) $rawParent;
-                $parentErr = $this->validateTermParent($taxonomy, $parentId, $term?->id);
-                if ($parentErr !== null) {
-                    $this->app->session->flash('error', $parentErr);
-                    return Response::redirect($request->server['REQUEST_URI'] ?? admin_url("taxonomies/{$taxonomy}"));
-                }
+                $data['parent_id'] = $rawParent === '' ? null : (int) $rawParent;
             }
-
-            if ($name === '') {
-                $this->app->session->flash('error', __('terms.error_name_required'));
-                return Response::redirect($request->server['REQUEST_URI'] ?? admin_url("taxonomies/{$taxonomy}"));
-            }
-            $slug = slugify($slug !== '' ? $slug : $name);
-            $slug = $this->ensureUniqueSlug($taxonomy, $slug, $term?->id, $parentId);
 
             // Per-template fields: when SWITCHING the template of an existing
-            // term, persist name/slug/template/parent_id — already
-            // validated/prepared above — and reload the fields for the new
-            // template. The per-template fields submitted in this request
-            // belong to the OLD template, so they are neither collected nor
-            // saved on this pass.
+            // term, persist name/slug/template/parent_id and reload the fields
+            // for the new template. The per-template fields submitted in this
+            // request belong to the OLD template, so they are neither collected
+            // nor saved on this pass — the service is called without `fields`
+            // and translations.
             if ($mode === 'list' && $fieldsMode === 'per_template' && $term !== null && $selectedTemplate !== $term->template) {
-                $term->save([
-                    'name' => $name,
-                    'slug' => $slug,
-                    'parent_id' => $parentId,
-                    'template' => $selectedTemplate,
-                ]);
+                try {
+                    TermService::save($taxonomy, $term, $data);
+                } catch (ValidationException $e) {
+                    return $this->backWithError($request, $taxonomy, $e);
+                }
                 $this->app->session->flash('success', __('terms.flash_template_changed'));
                 return Response::redirect(admin_url("taxonomies/{$taxonomy}/{$term->id}"));
             }
 
             $fieldValues = FieldRenderer::collect($fieldDefs, $request->post['fields'] ?? []);
-            VariantService::ensureForFields($fieldDefs, $fieldValues);
+            $data['fields'] = $fieldValues;
 
-            $payload = [
-                'name' => $name,
-                'slug' => $slug,
-                'parent_id' => $parentId,
-                'template' => $selectedTemplate,
-                'fields' => $fieldValues,
-            ];
-
-            // i18n Phase 3 — collect name/slug translations.
-            //
-            // MERGE, not replace: only languages actually PRESENT in the
-            // POST are touched — a language whose panel wasn't submitted
-            // (disabled at render time, or a trimmed/tampered form) keeps
-            // its existing stored translation. For a brand new term
-            // ($term === null) the "existing" maps are empty, so this
-            // degrades to the old from-scratch behavior.
+            // i18n Phase 3 — per-language updates, only for languages actually
+            // PRESENT in the POST: a language whose panel wasn't submitted
+            // (disabled at render time, or a trimmed/tampered form) keeps its
+            // stored translation. The service merges these updates over the
+            // term's current maps.
             if ($this->app->config->isI18nEnabled()) {
                 $defaultLang = $this->app->config->defaultLanguage();
                 $nameUpdates = [];
@@ -182,7 +147,7 @@ final class TermController extends Controller
 
                     if (array_key_exists($lang->code, $postedSlugs)) {
                         $s = trim((string) $postedSlugs[$lang->code]);
-                        $slugUpdates[$lang->code] = $s !== '' ? slugify($s) : null;
+                        $slugUpdates[$lang->code] = $s !== '' ? $s : null;
                     }
 
                     if (array_key_exists($lang->code, $postedFields)) {
@@ -195,27 +160,20 @@ final class TermController extends Controller
                     }
                 }
 
-                $payload['name_translations']   = self::mergeTranslations($term?->nameTranslations ?? [], $nameUpdates);
-                $payload['slug_translations']   = self::mergeTranslations($term?->slugTranslations ?? [], $slugUpdates);
-                $payload['fields_translations'] = self::mergeTranslations($term?->fieldsTranslations ?? [], $fieldsUpdates);
+                $data['name_translations'] = $nameUpdates;
+                $data['slug_translations'] = $slugUpdates;
+                $data['fields_translations'] = $fieldsUpdates;
             }
 
-            if ($term === null) {
-                $payload['taxonomy'] = $taxonomy;
-                // Ver o comentário equivalente em ItemController: só no ramo
-                // de criação, senão editar um termo existente o empurraria
-                // pro fim a cada save.
-                if (Term::manualOrder($taxonomy)) {
-                    $payload['sort_order'] = Term::nextSortOrder($taxonomy);
-                }
-                $term = Term::create($payload);
-            } else {
-                $term->save($payload);
+            try {
+                $result = TermService::save($taxonomy, $term, $data);
+            } catch (ValidationException $e) {
+                return $this->backWithError($request, $taxonomy, $e);
             }
 
             $this->app->session->flash('success', __('terms.flash_saved'));
-            $this->flashSlugConflicts(SlugConflicts::forTerm(Term::find($term->id) ?? $term));
-            return Response::redirect(admin_url("taxonomies/{$taxonomy}/{$term->id}"));
+            $this->flashSlugConflicts($result->slugConflicts);
+            return Response::redirect(admin_url("taxonomies/{$taxonomy}/{$result->term->id}"));
         }
 
         return $this->render('terms/edit', [
@@ -327,30 +285,6 @@ final class TermController extends Controller
     }
 
     /**
-     * Validates the chosen parent term (hierarchical taxonomies only): it
-     * must exist, be of the SAME taxonomy, and not be the term itself or
-     * one of its descendants (anti-cycle). null = root, always valid.
-     */
-    private function validateTermParent(string $taxonomy, ?int $parentId, ?int $selfId): ?string
-    {
-        if ($parentId === null) return null;
-
-        $parent = Term::find($parentId);
-        if ($parent === null || $parent->taxonomy !== $taxonomy) {
-            return __('terms.error_invalid_parent');
-        }
-        if ($selfId !== null) {
-            if ($parentId === $selfId) {
-                return __('terms.error_self_parent');
-            }
-            if (in_array($parentId, Term::descendantIds($selfId), true)) {
-                return __('terms.error_parent_cycle');
-            }
-        }
-        return null;
-    }
-
-    /**
      * Options for the "Parent term" dropdown: terms from the same taxonomy
      * as id => name, except the term itself and its descendants.
      *
@@ -373,30 +307,9 @@ final class TermController extends Controller
         return $opts;
     }
 
-    /**
-     * Guarantees a slug unique among SIBLINGS (same taxonomy + same parent),
-     * generating a -2, -3… suffix on collision. For root terms (or a
-     * non-hierarchical taxonomy), $parentId is NULL and uniqueness falls
-     * back to all root terms of the taxonomy — same as the old behavior.
-     */
-    private function ensureUniqueSlug(string $taxonomy, string $slug, ?int $excludeId = null, ?int $parentId = null): string
+    private function backWithError(Request $request, string $taxonomy, ValidationException $e): Response
     {
-        $base = $slug;
-        $counter = 1;
-        while (true) {
-            $parentCond = $parentId === null ? 'parent_id IS NULL' : 'parent_id = ?';
-            $sql = "SELECT id FROM terms WHERE taxonomy = ? AND {$parentCond} AND slug = ?";
-            $params = $parentId === null ? [$taxonomy, $slug] : [$taxonomy, $parentId, $slug];
-            if ($excludeId !== null) {
-                $sql .= ' AND id <> ?';
-                $params[] = $excludeId;
-            }
-            $existing = $this->app->db->fetch($sql . ' LIMIT 1', $params);
-            if ($existing === null) {
-                return $slug;
-            }
-            $counter++;
-            $slug = $base . '-' . $counter;
-        }
+        $this->app->session->flash('error', $e->getMessage());
+        return Response::redirect($request->server['REQUEST_URI'] ?? admin_url("taxonomies/{$taxonomy}"));
     }
 }

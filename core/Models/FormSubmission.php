@@ -599,9 +599,14 @@ final class FormSubmission implements Lead
     {
         // `blocked_by IS NULL` é o default deliberado, não uma otimização:
         // ausência de chave significa "a lista normal".
-        $sql = empty($filters['spam'])
-            ? ' AND blocked_by IS NULL'
-            : ' AND blocked_by IS NOT NULL';
+        // `spam => 'all'` (a API, `include=spam`) é o único jeito de pedir os
+        // dois juntos; qualquer outro valor não vazio continua sendo "só spam".
+        $spam = $filters['spam'] ?? null;
+        if ($spam === 'all') {
+            $sql = '';
+        } else {
+            $sql = empty($spam) ? ' AND blocked_by IS NULL' : ' AND blocked_by IS NOT NULL';
+        }
         $params = [];
 
         // Completude, ao lado do recorte de spam e pelo MESMO motivo escrito
@@ -630,6 +635,17 @@ final class FormSubmission implements Lead
             $params[] = $filters['date_to'] . ' 23:59:59';
         }
 
+        // Recortes da API (`since=`): só os envios depois de um id, ou a
+        // partir de um instante (`Y-m-d H:i:s`). Ausentes, não mudam nada.
+        if (isset($filters['after_id'])) {
+            $sql .= ' AND id > ?';
+            $params[] = (int) $filters['after_id'];
+        }
+        if (!empty($filters['created_since'])) {
+            $sql .= ' AND created_at >= ?';
+            $params[] = (string) $filters['created_since'];
+        }
+
         return [$sql, $params];
     }
 
@@ -638,7 +654,7 @@ final class FormSubmission implements Lead
     {
         [$where, $extraParams] = self::filterWhere($filters);
         $sql = 'SELECT * FROM form_submissions WHERE form_id = ?' . $where
-            . ' ORDER BY created_at DESC';
+            . ' ORDER BY created_at DESC, id DESC';
         if ($limit > 0) {
             $sql .= ' LIMIT ' . (int) $limit . ' OFFSET ' . (int) $offset;
         }

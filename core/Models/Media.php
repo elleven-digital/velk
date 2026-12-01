@@ -82,6 +82,28 @@ final class Media
         $this->altTranslations = $clean;
     }
 
+    /** O payload JSON da mídia (biblioteca do painel e API). */
+    public function toArray(): array
+    {
+        return [
+            'id' => $this->id,
+            'url' => $this->url('full'),
+            'thumb_url' => $this->isImage() ? $this->url('thumb') : null,
+            'filename' => $this->filename,
+            'original_name' => $this->originalName,
+            'mime' => $this->mime,
+            'width' => $this->width,
+            'height' => $this->height,
+            'size' => $this->size,
+            'human_size' => $this->humanSize(),
+            'alt' => $this->alt,
+            'alt_translations' => $this->altTranslations,
+            'is_image' => $this->isImage(),
+            'category' => $this->category(),
+            'created_at' => $this->createdAt,
+        ];
+    }
+
     public static function find(int $id): ?self
     {
         $row = App::instance()->db->fetch('SELECT * FROM media WHERE id = ? LIMIT 1', [$id]);
@@ -118,7 +140,7 @@ final class Media
     public static function all(int $limit = 100, int $offset = 0): array
     {
         $rows = App::instance()->db->fetchAll(
-            'SELECT * FROM media ORDER BY created_at DESC LIMIT ' . (int) $limit . ' OFFSET ' . (int) $offset
+            'SELECT * FROM media ORDER BY created_at DESC, id DESC LIMIT ' . (int) $limit . ' OFFSET ' . (int) $offset
         );
         return array_map(fn($r) => self::fromRow($r), $rows);
     }
@@ -234,7 +256,7 @@ final class Media
             return self::all($limit, $offset);
         }
         $rows = App::instance()->db->fetchAll(
-            "SELECT * FROM media WHERE {$where} ORDER BY created_at DESC LIMIT "
+            "SELECT * FROM media WHERE {$where} ORDER BY created_at DESC, id DESC LIMIT "
                 . (int) $limit . ' OFFSET ' . (int) $offset,
             $params
         );
@@ -317,7 +339,7 @@ final class Media
     {
         [$where, $params] = self::filteredWhereSql($categories, $search);
         $rows = App::instance()->db->fetchAll(
-            'SELECT * FROM media' . $where . ' ORDER BY created_at DESC LIMIT '
+            'SELECT * FROM media' . $where . ' ORDER BY created_at DESC, id DESC LIMIT '
                 . (int) $limit . ' OFFSET ' . (int) $offset,
             $params
         );

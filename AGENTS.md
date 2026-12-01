@@ -889,6 +889,9 @@ paths like `/blog` — they break in subdirectory installs.
 - **Always escape** with `e()`. The only allowed unescaped output is trusted
   HTML (TipTap richtext output). Mark these explicitly:
   `<?= field('content') /* trusted */ ?>`.
+  With the [REST API](#rest-api) on, a token with `write` edits fields too:
+  only `richtext` is cleaned on the way in, so an unescaped non-richtext
+  field accepts active HTML from whoever holds such a token.
 - **CSRF protection** via `csrf_field()` is enforced on all admin POST routes.
   A failed check (`Controller::verifyCsrfOrFail()`) is almost always a session
   that died with the form open, so it reads as "session expired", not as an
@@ -3450,6 +3453,422 @@ class — wholesale-replaced on `velk:upgrade`, with no compatibility
 contract across versions — so while it works today and is the engine's
 own mail path, a stabilized `mail()` theme helper may formalize this
 later.
+
+## REST API
+
+A server-to-server JSON API under **`/api/v1`** for reading and editing
+content without the panel: items, pages, media, taxonomy terms, option groups,
+and read-only access to form submissions and registrations. It goes through the
+same services as the panel (`ItemService`, `PageService`, `TermService`,
+`OptionService`, `MediaService`), so slugs, parents, templates, terms,
+translations, variants and slug conflicts behave the same. Code: `core/Api/`
+(`ApiKernel::routes()` is the route table).
+
+### Turning it on
+
+```json
+"api": { "enabled": true }
+```
+
+- **Off by default.** Only the boolean `true` turns it on (`"true"` or `1`
+  don't; `schema:validate` rejects a non-object `api` and a non-boolean
+  `api.enabled`). With it off, `/api/...` is left to the site (404), the
+  **API tokens** menu (**Tokens da API** in pt) is hidden and its screens
+  answer 404. Tokens already
+  created stay in the database and work again when the API is turned back on.
+- **`/api` is reserved while it is on.** The API is registered before the
+  panel, members, store and pages, so anything else there would be
+  unreachable. `schema:validate` refuses a `site.json` page whose path is
+  `/api` or under `/api/`, an item type or taxonomy (with a page) whose slug
+  is `api` (a missing `slug` means the key), and a `members.routes` or
+  `store.routes` path under `/api`. The panel refuses the slug `api` for a
+  top-level custom page.
+- **Upgrade of an installed site:** run the migrations (table `api_tokens`;
+  the first web request or `./bin/velk migrate` does it) and add the
+  `Authorization` line below to the live `.htaccess` — the upgrade never
+  overwrites it.
+
+### Tokens and permissions
+
+Admins manage tokens in the panel sidebar, **API tokens** (**Tokens da API**
+in pt; admins only, only with the API on):
+
+- **List:** name, description, the token hint (`velk_a1b2…`), a permissions
+  summary, validity and last use (`last_used_at` is written at most once a
+  minute per token).
+- **Create:** name (required, up to 100 characters), description (why it
+  exists), validity (never, 30 days, 90 days, 1 year, or until a date —
+  valid through the end of that day) and the permissions grid. The token is
+  shown **once**, right after creating, with a copy button and a `curl`
+  example. Only its SHA-256 hash is stored.
+- **Edit:** everything but the token. **Delete** revokes it immediately.
+- Format: `velk_` + 40 random base62 characters (the prefix lets secret
+  scanners recognize it).
+
+Permissions are **per area**, with the actions granted:
+
+| Area | Actions | Covers |
+|---|---|---|
+| `items:{type}` | `read`, `write`, `delete` | one item type |
+| `pages` | `read`, `write`, `delete` | `site.json` pages and custom pages |
+| `media` | `read`, `write`, `delete` | the media library |
+| `terms:{taxonomy}` | `read`, `write` | one taxonomy (terms can't be deleted through the API) |
+| `options:{group}` | `read`, `write` | one `site.json` option group (the built-in `subscriptions` group is never exposed) |
+| `forms:{id}` | `read` | one form's submissions or registrations (`site.json` forms and panel forms) |
+
+- `write` = create and edit; `delete` = delete. `write` or `delete` implies
+  `read`.
+- Areas are **explicit**: a type, taxonomy, group or form added to `site.json`
+  later is not in any existing token. An area that no longer exists stays in
+  the token without effect; the token screen points it out, and it goes away
+  on the next save.
+- `GET /api/v1/schema` works with any valid token, but shows only the areas
+  the token can read.
+
+### Authentication and transport
+
+- Send the token as **`Authorization: Bearer velk_...`** (the scheme is
+  case-insensitive). Some Apache/PHP-FPM setups drop that header; Velk also
+  reads `REDIRECT_HTTP_AUTHORIZATION` and accepts **`X-Velk-Token: velk_...`**.
+  `.htaccess.example` carries the line that hands the header to PHP — add it
+  to an existing site's `.htaccess`, right after `RewriteEngine On`:
+
+  ```apache
+  RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+  ```
+
+- The panel session and cookies are **never** used. No CORS: the API is for
+  servers and scripts, not for browser JavaScript on another origin.
+- **HTTPS only**, except on local hosts (`localhost`, `127.0.0.1`, `::1`,
+  `*.test`, `*.localhost`): a plain-HTTP request gets 403 `https_required`.
+  HTTPS counts when PHP sees `HTTPS` on or `X-Forwarded-Proto: https`.
+- Missing, unknown, revoked and expired tokens all get the same 401
+  `invalid_token`. **30 failures in 10 minutes from one client IP**
+  (`REMOTE_ADDR`) lock that IP out with 429 `too_many_attempts` and a
+  `Retry-After`. Behind a reverse proxy or CDN every client shares the
+  proxy's IP, so one misbehaving client can lock the rest out for up to 10
+  minutes. A valid token has no request limit.
+
+### Requests and responses
+
+- JSON in and out (`Content-Type: application/json`), except the media upload
+  (`multipart/form-data`). A write body must be a JSON **object**: an empty,
+  invalid or non-object body is 422 `invalid_json`. Every response carries
+  `Cache-Control: no-store`.
+- One record: `{"data": {...}}` — 200, or 201 on create. Delete: 204, no body.
+- Lists: `{"data": [...], "meta": {"page", "per_page", "total"}}`, with
+  `?page=` (from 1, capped at 1,000,000) and `?per_page=` (1–100, default 20).
+- **Warnings** that didn't stop the save come in `"warnings": [...]` next to
+  `data`, each with `code`, `field` and `message`:
+  - `richtext_cleaned` — HTML was removed from a richtext field (`removed`
+    lists what went);
+  - `field_reset` — after leaving a template `site.json` no longer has, a
+    stored value didn't fit the new template's field and was emptied;
+  - `slug_adjusted` — the slug asked for was taken; `requested` and the saved
+    `slug`;
+  - `slug_conflict` — the same message the panel flashes when a translated
+    address collides with another record (`language`, `url`, `lost`,
+    `others`).
+- **Errors:** `{"error": {"code": "...", "message": "...", "fields": {...}}}`.
+  `code` is a fixed English identifier; `message` comes from the panel's
+  catalog in the `admin.locale` language. `fields` (422 only) maps a path to
+  its message: `title`, `fields.itens.1.titulo`,
+  `translations.en.fields.resumo`, `terms.categoria`, or a query parameter
+  (`status`, `term.categoria`, `since`).
+
+| Status | `code` | When |
+|---|---|---|
+| 401 | `invalid_token` | no token, wrong, revoked or expired |
+| 403 | `forbidden` | valid token without that action on that area |
+| 403 | `https_required` | plain HTTP on a non-local host |
+| 404 | `not_found` | unknown route, type, taxonomy, group, form or record (also a submissions route on a registration form, and the reverse — the message names the right one) |
+| 405 | `method_not_allowed` | known address, other method; `Allow` lists the accepted ones |
+| 413 | `too_large` | upload above the limit |
+| 422 | `invalid_json` | body isn't a JSON object |
+| 422 | `validation_failed` | anything in `fields` |
+| 422 | `not_deletable` | `DELETE` on a `site.json` page |
+| 422 | `no_file` | media upload without `file` |
+| 422 | `upload_failed` | file type not allowed, or the upload failed |
+| 429 | `too_many_attempts` | IP locked after failed tokens (`Retry-After`) |
+| 500 | `server_error` | unexpected error (details only in the PHP error log) |
+| 503 | `maintenance` | the engine is updating or a migration failed (`Retry-After` while updating); with the API off, `/api/...` gets the site's HTML maintenance page |
+
+An unknown type, taxonomy, group or form is 404 before the permission check
+(its area doesn't exist); a known one the token can't use is 403.
+
+### Routes
+
+All paths are under `/api/v1`. `HEAD` works wherever `GET` does.
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/schema` | the site structure the token reaches: `i18n`, `item_types`, `pages`, `media`, `taxonomies`, `options`, `forms`, each with its actions and fields |
+| GET | `/items/{type}` | `?status=draft\|published`, `?search=` (title or slug), `?term[{taxonomy}]={id}` (a parent term includes its children), `?updated_since=` (`Y-m-d` or `Y-m-d H:i:s`), `?parent={id}\|root` |
+| POST | `/items/{type}` | |
+| GET, PATCH, DELETE | `/items/{type}/{id}` | DELETE is permanent, as in the panel |
+| GET | `/pages` | `site.json` pages in `site.json` order (without the `not_found_page`), then custom pages by title; the list leaves out `fields`, `seo` and `translations` |
+| POST | `/pages` | creates a **custom** page |
+| GET, PATCH | `/pages/{key}` | |
+| DELETE | `/pages/{key}` | custom pages only; a `site.json` page is 422 `not_deletable` |
+| GET | `/media` | `?category=image\|video\|audio\|document\|archive`, `?search=` (name, file name or alt; every word must match) |
+| POST | `/media` | multipart: `file`, optional `alt` |
+| GET, PATCH, DELETE | `/media/{id}` | PATCH: `alt`, `alt_translations` |
+| GET | `/terms/{taxonomy}` | `?parent={id}\|root` |
+| POST | `/terms/{taxonomy}` | |
+| GET, PATCH | `/terms/{taxonomy}/{id}` | no DELETE (405) |
+| GET, PATCH | `/options/{group}` | |
+| GET | `/forms/{id}/submissions` | `?since=`, `?include=spam,incomplete` |
+| GET | `/forms/{id}/submissions/{sid}` | |
+| GET | `/forms/{id}/submissions/{sid}/files/{field}` | the uploaded file itself |
+| GET | `/forms/{id}/registrations` | `?since=`, `?status=active\|pending\|confirmed\|cancelled`, `?include=spam` |
+| GET | `/forms/{id}/registrations/{rid}` | |
+| GET | `/forms/{id}/registrations/{rid}/files/{field}` | the uploaded file itself |
+
+A bad filter value is 422 with the parameter in `fields`. Order: items by
+`sort_order` on `manual_order` types, newest first otherwise; terms by name
+(`sort_order` first with `manual_order`); media, submissions and
+registrations newest first.
+
+### The item format
+
+The same shape is read and written, so a client can GET a record, change
+what it wants and PATCH the whole object back:
+
+```json
+{
+  "id": 42,
+  "type": "post",
+  "title": "Título",
+  "slug": "titulo",
+  "status": "published",
+  "published_at": "2026-11-24 10:00:00",
+  "template": null,
+  "parent_id": null,
+  "fields": { "resumo": "...", "capa": 17, "conteudo": "<p>...</p>" },
+  "seo": { "meta_title": "...", "og_image": 17 },
+  "terms": { "categoria": [3, 8] },
+  "translations": {
+    "en": { "title": "Title", "slug": "title", "fields": { "resumo": "...", "meta_title": "..." } }
+  },
+  "url": "https://example.com/blog/titulo",
+  "sort_order": 0,
+  "created_at": "2026-11-24 09:58:12",
+  "updated_at": "2026-11-24 10:00:00"
+}
+```
+
+- **`fields`** uses the `site.json` names, flat (`group` and `tabs` don't
+  nest). A sellable type's sale fields are in `fields` too. A field with no
+  stored value is left out (not `null`). Keys the `site.json` no longer
+  declares aren't shown.
+- **`seo`** holds the built-in SEO fields (`meta_title`, `meta_description`,
+  `og_image`), only on types with a page. In `translations` they go inside
+  that language's `fields`.
+- **`terms`**: one list of term ids per taxonomy of the type. On write, each
+  taxonomy sent **replaces** that taxonomy's terms (as in the panel); a
+  taxonomy the type doesn't have or a term from another taxonomy is 422.
+- **`url`** is absolute, always in the default language (the site's
+  `?lang=` preview doesn't apply to the API), and `null` on types without a
+  page.
+- **Writable:** `title` (required on POST), `slug` (`null` or `""` = derive
+  from the title), `status` (`draft` — the default — or `published`),
+  `template` (required on POST when the type has a `templates` list),
+  `parent_id`, `fields`, `seo`, `terms`, `translations`. On a type that isn't
+  `hierarchical`, `parent_id` accepts only `null` or the stored value (a
+  parent left over from when the type was hierarchical); another id is 422.
+- **Read-only keys are ignored on write:** `id`, `type`, `url`,
+  `published_at`, `created_at`, `updated_at`, `sort_order`. `published_at` is
+  stamped on the first publish, as in the panel. **Any other unknown
+  top-level key is 422.**
+- Over-long text is 422 (title, slug and template up to 255 characters; a
+  page slug 200, a page template 100; media alt 500), and so is a non-string
+  value where text is expected.
+
+Terms use the same shape with `taxonomy`, `name` (instead of `title`), `slug`
+(`null` or `""` = derive from the name; a taken one gets `-2` and the
+`slug_adjusted` warning, as items do),
+`template`, `parent_id` (only on hierarchical taxonomies; `null` otherwise —
+a taxonomy that stopped being hierarchical shows `null`, and the next save
+clears the stored parent, in the panel too),
+`fields`, `translations` (`{lang: {name, slug, fields}}`), `url` and the
+read-only `id`, `taxonomy`, `url`, `sort_order`. No `seo`, no `status`.
+
+Pages have `key`, `title`, `custom`, `template`, `slug`, `parent` (a page
+key), `fields`, `seo`, `translations`, `url`, `updated_at`. Read-only:
+`key`, `custom`, `url`, `updated_at`.
+
+- A **`site.json` page** only edits `fields`, `seo` and `translations`;
+  `title`, `slug`, `template` and `parent` come from the theme and are
+  ignored when sent. Reading never writes: a page not saved yet comes with
+  empty `fields`.
+- A **custom page** (`POST /pages`) needs `title` and `template` (a
+  `page_templates` key); `slug` and `parent` are optional. `slug` `null`
+  derives it from the title, on POST and on PATCH (from the title sent, or
+  the stored one); `""` on PATCH is 422, as in the panel. On PATCH, a new
+  `template` validates `fields` against the new template's fields, and what
+  the new one doesn't declare is dropped.
+
+### Field values
+
+`null` clears a field of any type.
+
+| Type | JSON value |
+|---|---|
+| `text`, `textarea`, `color` | string, stored as sent |
+| `date` | `"YYYY-MM-DD"` of a date that exists; `""` = empty. Anything else (`24/11/2026`, a date-time) is 422 — the panel's date input couldn't show it |
+| `email` | an address the panel's e-mail input accepts (`name@host`, one address, no display name); `""` = empty. Surrounding whitespace is trimmed |
+| `url` | an **absolute** URL — with scheme (`https://…`, `mailto:…`, `tel:…`); `""` = empty. `example.com` and `/contact` are 422. Surrounding whitespace is trimmed. The scheme itself isn't judged, as in the panel |
+| `richtext` | HTML string, **cleaned** (see below); a broken theme-block marker is 422 |
+| `select` | one of the field's `options` keys (string); `""` = empty |
+| `number` | JSON number (int or float) |
+| `boolean` | `true` / `false` |
+| `image` | id of an existing **image** in the media library |
+| `file` | id of any existing media |
+| `gallery` | list of image ids (at most 500 per request) |
+| `item` | id of an existing item (of the field's `item_type`, when declared) |
+| `form` | id of an existing panel form (of the field's `form_template`, when declared) |
+| `link` | `{"url": "...", "title": "...", "new_tab": true}` — `url` required and safe (no `javascript:`/`data:`), the others optional |
+| `repeater` | list of objects, each with the subfields |
+| `flexible` | list of objects, each with `_layout` (a key of the field's `layouts`) and that layout's fields |
+
+- The forms the panel stores are accepted too: numeric strings for
+  `image`/`file`/`item`/`gallery` ids, and `""` or `"0"` meaning empty in
+  `image`/`file`/`item`.
+- **`required`** is enforced by the API (the panel only does it in the
+  browser): on POST every required field visible under its `show_if` must come
+  and not be empty; on PATCH a required field that is sent can't be emptied.
+  Repeater and flexible rows always come whole, so each row's required
+  subfields must be there. Translated fields are never required.
+- Errors point at the path: `fields.itens.1.titulo`, `fields.blocos.0._layout`.
+
+### PATCH and translations
+
+- **PATCH is partial:** an absent key keeps its value. Inside `fields` (and
+  `seo`), each field sent is replaced **whole** — a repeater comes complete.
+- A value **identical to the stored one** is accepted as is, without
+  re-validation: GET → change one thing → PATCH the whole `data` back is safe,
+  even when a stored value no longer passes the rules (an orphaned
+  reference, an id stored as text).
+- **Fields that left `site.json` are erased, as in the panel:** whenever a
+  PATCH writes `fields` or `seo`, the whole set is saved again with only the
+  declared fields, so a stored key no field declares any more goes away. The
+  same holds for each language whose `fields` are sent in `translations`. A PATCH without
+  `fields`/`seo` (only `title`, say) doesn't touch the stored fields.
+- **Switching `template`** (types and taxonomies with per-template fields,
+  custom pages): a field with the same name **and the same shape** (type, and
+  subfields in a repeater/flexible) in both templates keeps its value, and so
+  do SEO and sale fields. A field whose type changed starts empty — a
+  textarea, never cleaned, must not become richtext — and the old template's
+  other fields are dropped. Stored translations follow the same rule. A
+  `select`'s options and a reference's `item_type` aren't compared. Send only
+  `template` and the new template's fields: an old template's field in the
+  body is a 422 (unknown field).
+- With per-template fields, a record whose stored template is no longer in
+  `site.json` refuses `fields`, `seo` and `translations` with a 422 on
+  `template` until a valid one is chosen (writing them would erase everything).
+  Choosing one keeps the values that pass the new fields' validation and
+  cleaning; `richtext_cleaned` and `field_reset` warnings tell what changed in
+  the default language (translations go through the same, without a warning).
+  A `site.json` where only some templates declare `fields` (a
+  `schema:validate` error) is a 422 on `template` too.
+- **`translations` merges field by field** (the panel recomputes the whole
+  language): only the languages sent are touched and, inside one, only
+  `title`/`name`, `slug` and the fields sent. A translation AI can send one
+  field at a time without erasing the others.
+  - A language must be enabled and not the default one; with i18n off,
+    `translations` must be absent or `{}`.
+  - `null` (or `""`) in `title`, `slug` or a field removes that translation
+    (it falls back to the default language); `"en": null` removes the whole
+    language. An empty translated value isn't stored (the default language
+    shows through), nor is a translated `boolean` equal to the default one.
+  - In GET, `translations` lists only enabled languages with something
+    translated.
+- **Media:** a record has `id`, `url`, `thumb_url`, `filename`,
+  `original_name`, `mime`, `width`, `height`, `size`, `human_size`,
+  `is_image`, `category`, `created_at` (all read-only), `alt` and
+  `alt_translations`. `url` and `thumb_url` (`null` when not an image) are
+  absolute, like the other resources' `url`. A multipart `alt` that isn't
+  valid UTF-8 is 422. On PATCH,
+  `alt` replaces the default alt (`null` or `""` clears it);
+  `alt_translations` is merged per language (`null` removes one). GET shows
+  only enabled non-default languages; translations of hidden languages stay
+  in the database untouched.
+- **Options:** `{"group", "label", "fields", "translations"}`; each language
+  in `translations` has only `fields` (`{"en": {"fields": {...}}}`). A group
+  with `"translatable": false` accepts only `{}` there.
+
+### Richtext is cleaned; nothing else is
+
+Every `richtext` value that comes through the API — including richtext
+inside theme blocks — goes through an allowlist of what the panel editor
+produces (paragraphs, headings, lists, quote, links, images, tables, code,
+`<hr>`, `<br>`, text marks, the theme-block marker; an ordered list keeps
+`start` and `type`, a code block keeps `class="language-…"`). `<script>`, `<iframe>`,
+`<style>`, `on*` and `style` attributes, `javascript:`/`data:` URLs and any
+link `rel` value other than `noopener`, `noreferrer`, `nofollow`, `ugc` and
+`sponsored` are removed, the clean version is saved, and the response carries a
+`richtext_cleaned` warning. HTML that isn't in the editor's own form (single
+quotes, uppercase tags, unclosed markup) is rewritten, with `malformed` in the
+warning. Text comes back intact in UTF-8; a `<` that doesn't open a tag
+(`price < 100`) is saved as `&lt;`, with no warning.
+
+> **Theme authors:** every other field is saved **without cleaning**, as in
+> the panel (`date`, `email` and `url` are only checked for format). A field the theme prints **without `e()`** — an embed code, a
+> "raw HTML" textarea — accepts active HTML (scripts included) from anyone
+> holding a token with `write` on that area. Escape every non-richtext field
+> with `e()`; where a raw field is intended, treat a `write` token on that area
+> like a panel login.
+
+### Forms: submissions and registrations
+
+Read-only. A message form answers on `/submissions`, a registration form on
+`/registrations` (the other route is 404, with the right one in the
+message).
+
+- **Submissions** list without spam and without unfinished multi-step
+  entries; `?include=spam`, `?include=incomplete` or both
+  (`?include=spam,incomplete`) bring them in. Each one: `id`, `form_id`,
+  `created_at`, `spam`, `complete`, `email_status`, `ip`, `user_agent`,
+  `referer`, `params` (tracking parameters) and `values`.
+- **Registrations** list every status unless `?status=` is given (the panel
+  defaults to active ones), without spam unless `?include=spam`. Each one:
+  `id`, `status`, `holds_seat`, `email`, `seats`, `values`, `created_at`,
+  `confirmed_at`, `cancelled_at`, `spam`.
+- **`?since=`** takes an id (only newer ones) or a date / date-time
+  (`Y-m-d`, `Y-m-d H:i:s`; from then on) — poll with the last id seen.
+- A file in `values` comes as `{name, mime, size, url}`; the `url` is the
+  API's download route and needs the token too.
+
+### Examples
+
+```sh
+# Create a published post with a term
+curl -X POST https://example.com/api/v1/items/post \
+  -H "Authorization: Bearer velk_xxxxxxxxxxxx" \
+  -H "Content-Type: application/json" \
+  -d '{"title": "Novo post", "status": "published",
+       "fields": {"resumo": "Em uma linha.", "conteudo": "<p>Texto.</p>"},
+       "terms": {"categoria": [3]}}'
+
+# Upload an image (201, {"data": {"id": 17, ...}}) and use it as the cover
+curl -X POST https://example.com/api/v1/media \
+  -H "Authorization: Bearer velk_xxxxxxxxxxxx" \
+  -F "file=@capa.jpg" -F "alt=Capa do post"
+curl -X PATCH https://example.com/api/v1/items/post/42 \
+  -H "Authorization: Bearer velk_xxxxxxxxxxxx" \
+  -H "Content-Type: application/json" \
+  -d '{"fields": {"capa": 17}}'
+
+# Translate one field, leaving the rest of the English version alone
+curl -X PATCH https://example.com/api/v1/items/post/42 \
+  -H "Authorization: Bearer velk_xxxxxxxxxxxx" \
+  -H "Content-Type: application/json" \
+  -d '{"translations": {"en": {"fields": {"resumo": "In one line."}}}}'
+
+# Read the submissions newer than the last one seen
+curl "https://example.com/api/v1/forms/contato/submissions?since=120&per_page=100" \
+  -H "X-Velk-Token: velk_xxxxxxxxxxxx"
+```
 
 ## Site members
 

@@ -22,6 +22,7 @@ use Velk\Admin\Controllers\OrderController;
 use Velk\Admin\Controllers\TermController;
 use Velk\Admin\Controllers\ThemeStringController;
 use Velk\Admin\Controllers\UserController;
+use Velk\Admin\Controllers\ApiTokenController;
 use Velk\Config;
 use Velk\Request;
 use Velk\Response;
@@ -116,6 +117,13 @@ final class AdminRouter
         $router->any($prefix . '/users/new', [UserController::class, 'create']);
         $router->any($prefix . '/users/{id}', [UserController::class, 'edit']);
         $router->post($prefix . '/users/{id}/delete', [UserController::class, 'delete']);
+
+        // Tokens da API REST — o controller responde 404 com a API desligada
+        // (`api.enabled` no site.json), então as rotas podem ficar sempre aqui.
+        $router->get($prefix . '/api-tokens', [ApiTokenController::class, 'index']);
+        $router->any($prefix . '/api-tokens/new', [ApiTokenController::class, 'create']);
+        $router->any($prefix . '/api-tokens/{id:\d+}', [ApiTokenController::class, 'edit']);
+        $router->post($prefix . '/api-tokens/{id:\d+}/delete', [ApiTokenController::class, 'delete']);
 
         // Site members — controller refuses to act when members.enabled
         // is false in site.json, so it's safe to always register the

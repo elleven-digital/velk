@@ -8,6 +8,7 @@ use Velk\Models\Media;
 use Velk\Request;
 use Velk\Response;
 use Velk\Services\MediaService;
+use Velk\Services\ValidationException;
 
 final class MediaController extends Controller
 {
@@ -132,7 +133,7 @@ final class MediaController extends Controller
 
         try {
             $media = (new MediaService())->upload($file);
-            return Response::json($this->mediaPayload($media));
+            return Response::json($media->toArray());
         } catch (\Throwable $e) {
             return Response::json(['error' => $e->getMessage()], 422);
         }
@@ -152,11 +153,11 @@ final class MediaController extends Controller
         }
 
         $alt = trim((string) ($request->post['alt'] ?? ''));
-        $this->app->db->update('media', ['alt' => $alt === '' ? null : $alt], ['id' => $media->id]);
 
         // i18n: alt_translations posted as `alt_translations[<lang>]`
         // bundle. We only persist non-empty entries; empty inputs
         // clear that language from the JSON map so fallback works.
+        $clean = null;
         if ($this->app->config->isI18nEnabled()) {
             $defaultLang = $this->app->config->defaultLanguage();
             $postedTranslations = (array) ($request->post['alt_translations'] ?? []);
@@ -166,7 +167,12 @@ final class MediaController extends Controller
                 $value = trim((string) ($postedTranslations[$lang->code] ?? ''));
                 if ($value !== '') $clean[$lang->code] = $value;
             }
-            $media->setAltTranslations($clean);
+        }
+
+        try {
+            (new MediaService())->setAlt($media, $alt === '' ? null : $alt, $clean);
+        } catch (ValidationException $e) {
+            return Response::json(['error' => $e->getMessage()], 422);
         }
 
         return Response::json(['ok' => true]);
@@ -208,27 +214,6 @@ final class MediaController extends Controller
         if ($media === null) {
             return Response::json(['error' => __('media.error_not_found')], 404);
         }
-        return Response::json($this->mediaPayload($media));
-    }
-
-    private function mediaPayload(Media $media): array
-    {
-        return [
-            'id' => $media->id,
-            'url' => $media->url('full'),
-            'thumb_url' => $media->isImage() ? $media->url('thumb') : null,
-            'filename' => $media->filename,
-            'original_name' => $media->originalName,
-            'mime' => $media->mime,
-            'width' => $media->width,
-            'height' => $media->height,
-            'size' => $media->size,
-            'human_size' => $media->humanSize(),
-            'alt' => $media->alt,
-            'alt_translations' => $media->altTranslations,
-            'is_image' => $media->isImage(),
-            'category' => $media->category(),
-            'created_at' => $media->createdAt,
-        ];
+        return Response::json($media->toArray());
     }
 }

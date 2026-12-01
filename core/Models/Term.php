@@ -19,6 +19,7 @@ final class Term
     public string $name;
     public ?int $parentId = null;
     public array $fields = [];
+    public int $sortOrder = 0;
 
     // i18n Phase 3 — per-language overrides. Default-language values
     // stay in the columns above.
@@ -39,6 +40,7 @@ final class Term
         $t->name = (string) $row['name'];
         $t->parentId = isset($row['parent_id']) ? (int) $row['parent_id'] : null;
         $t->fields = is_string($row['fields'] ?? null) ? (array) (json_decode($row['fields'], true) ?? []) : [];
+        $t->sortOrder = (int) ($row['sort_order'] ?? 0);
 
         $t->nameTranslations = self::decodeJson($row['name_translations'] ?? null);
         $t->slugTranslations = self::decodeJson($row['slug_translations'] ?? null);
@@ -166,30 +168,34 @@ final class Term
 
     /**
      * @param int $limit 0 = sem limite (compat com chamadas existentes)
+     * @param array{0: list<string>, 1: list<mixed>} $extra cláusulas SQL e parâmetros a mais (a API filtra por pai)
      * @return list<self>
      */
-    public static function all(string $taxonomy, int $limit = 0, int $offset = 0): array
+    public static function all(string $taxonomy, int $limit = 0, int $offset = 0, array $extra = [[], []]): array
     {
         // Painel e site chamam este mesmo método, então a flag vale para os
         // dois de uma vez. Com a flag, `name ASC` desempata `sort_order` —
         // mas `name` não é único (dois termos podem ter o mesmo nome), então
         // um segundo empate ficaria em ordem indefinida no MySQL. `id ASC`
         // no fim fecha isso, igual ao que Item já faz com `id`. Sem a flag,
-        // o ramo continua exatamente `name ASC` — intocado.
-        $sql = 'SELECT * FROM terms WHERE taxonomy = ? ORDER BY '
-            . (self::manualOrder($taxonomy) ? 'sort_order ASC, name ASC, id ASC' : 'name ASC');
+        // o ramo continua `name ASC`, com `id ASC` no fim pelo mesmo motivo (paginação estável).
+        [$clauses, $params] = $extra;
+        $sql = 'SELECT * FROM terms WHERE taxonomy = ?' . ($clauses === [] ? '' : ' AND ' . implode(' AND ', $clauses))
+            . ' ORDER BY ' . (self::manualOrder($taxonomy) ? 'sort_order ASC, name ASC, id ASC' : 'name ASC, id ASC');
         if ($limit > 0) {
             $sql .= ' LIMIT ' . (int) $limit . ' OFFSET ' . (int) $offset;
         }
-        $rows = App::instance()->db->fetchAll($sql, [$taxonomy]);
+        $rows = App::instance()->db->fetchAll($sql, [$taxonomy, ...$params]);
         return array_map(fn($r) => self::fromRow($r), $rows);
     }
 
-    public static function count(string $taxonomy): int
+    /** @param array{0: list<string>, 1: list<mixed>} $extra como em all() */
+    public static function count(string $taxonomy, array $extra = [[], []]): int
     {
+        [$clauses, $params] = $extra;
         return (int) App::instance()->db->fetchColumn(
-            'SELECT COUNT(*) FROM terms WHERE taxonomy = ?',
-            [$taxonomy]
+            'SELECT COUNT(*) FROM terms WHERE taxonomy = ?' . ($clauses === [] ? '' : ' AND ' . implode(' AND ', $clauses)),
+            [$taxonomy, ...$params]
         );
     }
 

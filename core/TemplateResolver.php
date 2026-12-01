@@ -24,6 +24,19 @@ final class TemplateResolver
         return is_array($templates) && $templates !== [] ? 'list' : 'single';
     }
 
+    /**
+     * Só parte dos templates declara `fields`: o schema:validate recusa, e
+     * fieldsMode() cai em "global" — os campos por template ficam sem dono.
+     */
+    public static function hasMixedFields(array $def): bool
+    {
+        if (self::mode($def) !== 'list') {
+            return false;
+        }
+        $with = array_filter($def['templates'], static fn($e): bool => is_array($e) && array_key_exists('fields', $e));
+        return $with !== [] && count($with) < count($def['templates']);
+    }
+
     /** @return array<string,string> chave => label (vazio no modo single) */
     public static function options(array $def): array
     {

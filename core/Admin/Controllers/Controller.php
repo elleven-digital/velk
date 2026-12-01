@@ -163,6 +163,26 @@ abstract class Controller
     }
 
     /**
+     * Gate for admin-only screens (user management, API tokens). Editors hit
+     * this and get redirected to the dashboard with a polite flash — keeps the
+     * failure mode obvious if someone has a bookmark from when they were
+     * promoted. Login first: a signed-out visitor goes to the login, not to a
+     * flash they would never see.
+     */
+    protected function requireAdmin(Request $request): ?Response
+    {
+        $auth = $this->requireAuth($request);
+        if ($auth !== null) return $auth;
+
+        $user = $this->app->auth->user();
+        if ($user === null || !$user->isAdmin()) {
+            $this->app->session->flash('error', __('users.error_admin_only'));
+            return Response::redirect(admin_url(''));
+        }
+        return null;
+    }
+
+    /**
      * Merge freshly-submitted per-language translation values into the
      * EXISTING stored map, touching ONLY the languages present in
      * $updates. Shared by Option/Item/Term/Page controllers so a save
@@ -188,15 +208,7 @@ abstract class Controller
      */
     protected static function mergeTranslations(array $existing, array $updates): array
     {
-        $merged = $existing;
-        foreach ($updates as $code => $value) {
-            if ($value === null) {
-                unset($merged[$code]);
-            } else {
-                $merged[$code] = $value;
-            }
-        }
-        return $merged;
+        return \Velk\Services\Translations::merge($existing, $updates);
     }
 
     /**

@@ -144,7 +144,9 @@ test('salvar a operação exige formulário com registration', function () {
 test('o download do envio e o da inscrição usam o mesmo streaming', function () {
     // Um lugar só para o containment do caminho e os headers (nome do
     // arquivo, no-store): duas cópias divergiriam na primeira correção.
-    check_same(1, substr_count(rgw_src('core/Admin/Controllers/FormController.php'), 'readfile('), 'uma cópia só do streaming');
+    // O streaming mora em LeadFile::response() (a API reusa); o controller só o chama.
+    check_same(1, substr_count(rgw_src('core/Services/LeadFile.php'), 'readfile('), 'uma cópia só do streaming');
+    check_same(0, substr_count(rgw_src('core/Admin/Controllers/FormController.php'), 'readfile('), 'o controller não copia o streaming');
     foreach (['downloadFile', 'downloadRegistrationFile'] as $method) {
         check(str_contains(rgw_body($method), '$this->fileResponse('), "{$method} não usa fileResponse()");
     }

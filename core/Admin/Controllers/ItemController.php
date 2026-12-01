@@ -12,7 +12,8 @@ use Velk\Models\Term;
 use Velk\Request;
 use Velk\Response;
 use Velk\Services\ItemBulkService;
-use Velk\Services\VariantService;
+use Velk\Services\ItemService;
+use Velk\Services\ValidationException;
 use Velk\TemplateResolver;
 
 final class ItemController extends Controller
@@ -149,8 +150,8 @@ final class ItemController extends Controller
         $seoFields = $hasPage ? $this->app->config->seoFields() : [];
 
         // Sellable types get an auto-attached "price" field (same
-        // pattern as SEO). Merged into $fieldDefs so it renders inline
-        // and gets collected together with the other fields.
+        // pattern as SEO). Merged into $fieldDefs so it renders inline;
+        // on save, ItemService::fieldDefs() builds the same set to collect.
         if (($config['sellable'] ?? false) === true) {
             $fieldDefs = array_merge($fieldDefs, $this->app->config->saleFields());
         }
@@ -159,103 +160,47 @@ final class ItemController extends Controller
             $csrf = $this->verifyCsrfOrFail($request);
             if ($csrf !== null) return $csrf;
 
-            $title = trim((string) ($request->post['title'] ?? ''));
-            $slug = trim((string) ($request->post['slug'] ?? ''));
-            $status = ($request->post['status'] ?? 'draft') === 'published' ? 'published' : 'draft';
-
-            // List mode: template selection is mandatory and the key must
-            // exist. This needs to stay the first validation in the block —
-            // before ANY save, including the round-trip further below.
-            if ($mode === 'list') {
-                $options = TemplateResolver::options($config);
-                if ($selectedTemplate === null || !isset($options[$selectedTemplate])) {
-                    $this->app->session->flash('error', __('items.error_choose_template'));
-                    return Response::redirect($request->server['REQUEST_URI'] ?? admin_url("items/{$type}"));
-                }
-            }
-
-            // Parent item (only when the type is hierarchical). Validates: it
-            // exists, is of the same type, and is not the item itself nor one
-            // of its descendants (anti-cycle). Must come before the slug below
-            // — ensureUniqueSlug depends on $parentId to check uniqueness among
-            // siblings.
-            $hierarchical = $this->app->config->isItemTypeHierarchical($type);
-            $parentId = null;
-            if ($hierarchical) {
+            // A regra de gravação mora no ItemService (o mesmo da API). Aqui
+            // o POST vira `$data`, e o erro de validação vira o flash e o
+            // redirect de sempre.
+            $data = [
+                'title' => trim((string) ($request->post['title'] ?? '')),
+                'slug' => trim((string) ($request->post['slug'] ?? '')),
+                'status' => ($request->post['status'] ?? 'draft') === 'published' ? 'published' : 'draft',
+                'template' => $selectedTemplate,
+            ];
+            if ($this->app->config->isItemTypeHierarchical($type)) {
                 $rawParent = trim((string) ($request->post['parent_id'] ?? ''));
-                $parentId = $rawParent === '' ? null : (int) $rawParent;
-                $parentErr = $this->validateItemParent($type, $parentId, $item?->id);
-                if ($parentErr !== null) {
-                    $this->app->session->flash('error', $parentErr);
-                    return Response::redirect($request->server['REQUEST_URI'] ?? admin_url("items/{$type}"));
-                }
-            }
-
-            if ($title === '') {
-                $this->app->session->flash('error', __('items.error_title_required'));
-                return Response::redirect($request->server['REQUEST_URI'] ?? admin_url("items/{$type}"));
-            }
-            if ($slug === '') {
-                $slug = slugify($title);
-            }
-            $slug = slugify($slug);
-            $slug = $this->ensureUniqueSlug($type, $slug, $item?->id, $parentId);
-
-            $publishedAt = $item?->publishedAt;
-            if ($status === 'published' && $publishedAt === null) {
-                $publishedAt = date('Y-m-d H:i:s');
+                $data['parent_id'] = $rawParent === '' ? null : (int) $rawParent;
             }
 
             // Per-template fields: when SWITCHING the template of an existing
             // item, persist title/slug/template/status/published_at (and
-            // parent_id when hierarchical) — already validated/prepared above
-            // — and reload the fields for the new template. The per-template
-            // fields submitted in this request belong to the OLD template, so
-            // they are neither collected nor saved on this pass.
+            // parent_id when hierarchical) and reload the fields for the new
+            // template. The per-template fields submitted in this request
+            // belong to the OLD template, so they are neither collected nor
+            // saved on this pass — the service is called without `fields`,
+            // `terms` and translations.
             if ($mode === 'list' && $fieldsMode === 'per_template' && $item !== null && $selectedTemplate !== $item->template) {
-                $roundTripPayload = [
-                    'title' => $title,
-                    'slug' => $slug,
-                    'template' => $selectedTemplate,
-                    'status' => $status,
-                    'published_at' => $publishedAt,
-                ];
-                if ($hierarchical) {
-                    $roundTripPayload['parent_id'] = $parentId;
+                try {
+                    ItemService::save($type, $item, $data);
+                } catch (ValidationException $e) {
+                    return $this->backWithError($request, $type, $e);
                 }
-                $item->save($roundTripPayload);
                 $this->app->session->flash('success', __('items.flash_template_changed'));
                 return Response::redirect(admin_url("items/{$type}/{$item->id}"));
             }
 
-            // Merge SEO defs so its values are persisted alongside content.
-            $allDefs = array_merge($fieldDefs, $seoFields);
+            // Template, SEO and sale fields, collected together.
+            $allDefs = ItemService::fieldDefs($type, $selectedTemplate);
             $values = FieldRenderer::collect($allDefs, $request->post['fields'] ?? []);
-            VariantService::ensureForFields($allDefs, $values);
+            $data['fields'] = $values;
 
-            $payload = [
-                'title' => $title,
-                'slug' => $slug,
-                'template' => $selectedTemplate,
-                'status' => $status,
-                'fields' => $values,
-                'published_at' => $publishedAt,
-            ];
-            if ($hierarchical) {
-                $payload['parent_id'] = $parentId;
-            }
-
-            // i18n Phase 3 — collect per-language translation inputs
-            // when the form posted them. Each language gets its own
-            // (title, slug, fields) bundle keyed by language code.
-            //
-            // MERGE, not replace: only languages actually PRESENT in the
-            // POST (array_key_exists, not just non-empty) are touched —
-            // a language whose panel wasn't submitted (disabled at render
-            // time, or a trimmed/tampered form) keeps its existing stored
-            // translation instead of being silently wiped. For a brand
-            // new item ($item === null) the "existing" maps are simply
-            // empty, so this degrades to the old from-scratch behavior.
+            // i18n Phase 3 — per-language updates, only for languages actually
+            // PRESENT in the POST (array_key_exists, not just non-empty): a
+            // language whose panel wasn't submitted (disabled at render time,
+            // or a trimmed/tampered form) keeps its stored translation. The
+            // service merges these updates over the item's current maps.
             if ($this->app->config->isI18nEnabled()) {
                 $defaultLang = $this->app->config->defaultLanguage();
                 $titleUpdates = [];
@@ -276,7 +221,7 @@ final class ItemController extends Controller
 
                     if (array_key_exists($lang->code, $postedSlugs)) {
                         $s = trim((string) $postedSlugs[$lang->code]);
-                        $slugUpdates[$lang->code] = $s !== '' ? slugify($s) : null;
+                        $slugUpdates[$lang->code] = $s !== '' ? $s : null;
                     }
 
                     if (array_key_exists($lang->code, $postedFields)) {
@@ -290,33 +235,27 @@ final class ItemController extends Controller
                     }
                 }
 
-                $payload['title_translations']  = self::mergeTranslations($item?->titleTranslations ?? [], $titleUpdates);
-                $payload['slug_translations']   = self::mergeTranslations($item?->slugTranslations ?? [], $slugUpdates);
-                $payload['fields_translations'] = self::mergeTranslations($item?->fieldsTranslations ?? [], $fieldsUpdates);
+                $data['title_translations'] = $titleUpdates;
+                $data['slug_translations'] = $slugUpdates;
+                $data['fields_translations'] = $fieldsUpdates;
             }
 
-            if ($item === null) {
-                $payload['type'] = $type;
-                // Item novo entra no fim, para não bagunçar ordem curada. Sem
-                // a flag a coluna fica em 0 e ninguém a lê. Só no ramo de
-                // criação: reaplicar a cada save empurraria o item pro fim
-                // toda vez que alguém só editasse o título.
-                if (Item::manualOrder($type)) {
-                    $payload['sort_order'] = Item::nextSortOrder($type);
-                }
-                $item = Item::create($payload);
-            } else {
-                $item->save($payload);
-            }
-
+            // Every taxonomy of the type is on the form: one left unticked
+            // is cleared.
+            $data['terms'] = [];
             foreach ($taxonomies as $taxonomy) {
-                $termIds = array_map('intval', (array) ($request->post['terms'][$taxonomy] ?? []));
-                $item->setTerms((string) $taxonomy, $termIds);
+                $data['terms'][(string) $taxonomy] = array_map('intval', (array) ($request->post['terms'][$taxonomy] ?? []));
+            }
+
+            try {
+                $result = ItemService::save($type, $item, $data);
+            } catch (ValidationException $e) {
+                return $this->backWithError($request, $type, $e);
             }
 
             $this->app->session->flash('success', __('items.flash_saved'));
-            $this->flashSlugConflicts(SlugConflicts::forItem(Item::find($item->id) ?? $item));
-            return Response::redirect(admin_url("items/{$type}/{$item->id}"));
+            $this->flashSlugConflicts($result->slugConflicts);
+            return Response::redirect(admin_url("items/{$type}/{$result->item->id}"));
         }
 
         $termOptions = [];
@@ -533,30 +472,6 @@ final class ItemController extends Controller
     }
 
     /**
-     * Validates the chosen parent item (only for hierarchical types): it
-     * must exist, be of the SAME type, and not be the item itself or one
-     * of its descendants (anti-cycle). null = root, always valid.
-     */
-    private function validateItemParent(string $type, ?int $parentId, ?int $selfId): ?string
-    {
-        if ($parentId === null) return null;
-
-        $parent = Item::find($parentId);
-        if ($parent === null || $parent->type !== $type) {
-            return __('items.error_invalid_parent');
-        }
-        if ($selfId !== null) {
-            if ($parentId === $selfId) {
-                return __('items.error_self_parent');
-            }
-            if (in_array($parentId, Item::descendantIds($selfId), true)) {
-                return __('items.error_parent_cycle');
-            }
-        }
-        return null;
-    }
-
-    /**
      * Options for the "Parent item" dropdown: items of the same type as
      * id => title, except the item itself and its descendants.
      *
@@ -580,29 +495,12 @@ final class ItemController extends Controller
     }
 
     /**
-     * Guarantees a slug unique among SIBLINGS (same type + same parent),
-     * generating a -2, -3… suffix on collision. For non-hierarchical types,
-     * $parentId is NULL and uniqueness falls back to all root items of the
-     * type — same as the old "unique per type" behavior.
+     * Dado recusado pelo ItemService: a mensagem vai no flash de erro e o
+     * usuário volta para a mesma tela, como antes da extração.
      */
-    private function ensureUniqueSlug(string $type, string $slug, ?int $excludeId = null, ?int $parentId = null): string
+    private function backWithError(Request $request, string $type, ValidationException $e): Response
     {
-        $base = $slug;
-        $counter = 1;
-        while (true) {
-            $parentCond = $parentId === null ? 'parent_id IS NULL' : 'parent_id = ?';
-            $sql = "SELECT id FROM items WHERE type = ? AND {$parentCond} AND slug = ?";
-            $params = $parentId === null ? [$type, $slug] : [$type, $parentId, $slug];
-            if ($excludeId !== null) {
-                $sql .= ' AND id <> ?';
-                $params[] = $excludeId;
-            }
-            $existing = $this->app->db->fetch($sql . ' LIMIT 1', $params);
-            if ($existing === null) {
-                return $slug;
-            }
-            $counter++;
-            $slug = $base . '-' . $counter;
-        }
+        $this->app->session->flash('error', $e->getMessage());
+        return Response::redirect($request->server['REQUEST_URI'] ?? admin_url("items/{$type}"));
     }
 }

@@ -586,15 +586,21 @@ final class Registration implements Lead
      *     recorte; o padrão do painel (`DEFAULT_FILTER`) é o painel quem
      *     escolhe, como o de completude no envio.
      *   - `date_from`/`date_to` (`Y-m-d`): `date_to` inclusivo até o fim do dia.
+     *   - `spam => 'all'`, `after_id` (int) e `created_since` (`Y-m-d H:i:s`):
+     *     da API; ausentes, a saída é a de sempre.
      *
      * @param array<string,mixed> $filters
      * @return array{0: string, 1: list<mixed>}
      */
     public static function filterWhere(array $filters): array
     {
-        $sql = empty($filters['spam'])
-            ? ' AND blocked_by IS NULL'
-            : ' AND blocked_by IS NOT NULL';
+        // `spam => 'all'` (a API, `include=spam`): sem recorte de spam.
+        $spam = $filters['spam'] ?? null;
+        if ($spam === 'all') {
+            $sql = '';
+        } else {
+            $sql = empty($spam) ? ' AND blocked_by IS NULL' : ' AND blocked_by IS NOT NULL';
+        }
         $params = [];
 
         $status = $filters['status'] ?? null;
@@ -611,6 +617,16 @@ final class Registration implements Lead
         if (!empty($filters['date_to'])) {
             $sql .= ' AND created_at <= ?';
             $params[] = $filters['date_to'] . ' 23:59:59';
+        }
+
+        // Recortes da API (`since=`): depois de um id, ou a partir de um instante.
+        if (isset($filters['after_id'])) {
+            $sql .= ' AND id > ?';
+            $params[] = (int) $filters['after_id'];
+        }
+        if (!empty($filters['created_since'])) {
+            $sql .= ' AND created_at >= ?';
+            $params[] = (string) $filters['created_since'];
         }
 
         return [$sql, $params];

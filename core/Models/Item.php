@@ -22,6 +22,8 @@ final class Item
     public string $status = 'draft';
     public array $fields = [];
     public ?string $publishedAt = null;
+    /** Posição na ordem manual (`manual_order`); 0 em tipo sem ela. */
+    public int $sortOrder = 0;
     public string $createdAt;
     public string $updatedAt;
 
@@ -48,6 +50,7 @@ final class Item
         $i->status = (string) $row['status'];
         $i->fields = is_string($row['fields'] ?? null) ? (array) (json_decode($row['fields'], true) ?? []) : [];
         $i->publishedAt = $row['published_at'] ?? null;
+        $i->sortOrder = (int) ($row['sort_order'] ?? 0);
         $i->createdAt = (string) $row['created_at'];
         $i->updatedAt = (string) $row['updated_at'];
 
@@ -400,7 +403,7 @@ final class Item
         // sozinha e o painel sai idêntico ao de antes da flag; depois da
         // semeadura ela nunca entra, porque os valores já são distintos.
         $sql = 'SELECT * FROM items WHERE ' . $where . ' ORDER BY '
-            . (self::manualOrder($type) ? 'sort_order ASC, created_at DESC, id ASC' : 'created_at DESC');
+            . (self::manualOrder($type) ? 'sort_order ASC, created_at DESC, id ASC' : 'created_at DESC, id DESC');
         if ($limit > 0) {
             $sql .= ' LIMIT ' . (int) $limit . ' OFFSET ' . (int) $offset;
         }
@@ -626,22 +629,32 @@ final class Item
         return array_map(fn($r) => Term::fromRow($r), $rows);
     }
 
+    /**
+     * Substitui os termos do item numa taxonomia. SQL portável (SQLite nos
+     * testes, MySQL estrito em produção): sem DELETE com JOIN nem INSERT
+     * IGNORE; os ids repetidos saem aqui no PHP.
+     *
+     * Dentro de uma transação já aberta (o ItemService grava o item e os
+     * termos numa só), roda nela; sozinho, abre a sua.
+     */
     public function setTerms(string $taxonomy, array $termIds): void
     {
-        $db = App::instance()->db;
-        $db->transaction(function ($db) use ($taxonomy, $termIds) {
+        $termIds = array_values(array_unique(array_map('intval', $termIds)));
+        $write = function ($db) use ($taxonomy, $termIds): void {
             $db->query(
-                'DELETE it FROM item_term it INNER JOIN terms t ON t.id = it.term_id
-                 WHERE it.item_id = ? AND t.taxonomy = ?',
+                'DELETE FROM item_term WHERE item_id = ? AND term_id IN (SELECT id FROM terms WHERE taxonomy = ?)',
                 [$this->id, $taxonomy]
             );
             foreach ($termIds as $termId) {
-                $db->query(
-                    'INSERT IGNORE INTO item_term (item_id, term_id) VALUES (?, ?)',
-                    [$this->id, (int) $termId]
-                );
+                $db->query('INSERT INTO item_term (item_id, term_id) VALUES (?, ?)', [$this->id, $termId]);
             }
-        });
+        };
+        $db = App::instance()->db;
+        if ($db->pdo()->inTransaction()) {
+            $write($db);
+        } else {
+            $db->transaction($write);
+        }
     }
 
     public static function create(array $data): self
