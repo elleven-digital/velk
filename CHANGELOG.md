@@ -202,6 +202,9 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - **Two uploads with the same name at the same moment** (every iPhone photo is
   `image.jpg`) no longer overwrite each other, and a failed upload leaves no
   file behind.
+- **An upload whose file name isn't UTF-8, or is over 200 characters,** is
+  saved with the name adjusted. It answered with an error (a script on Windows
+  sending through the API, for instance).
 - **An image changed only in a translation gets its variants** on save.
 - **Prices in currencies without cents** (JPY, CLP, KRW…) or with three
   decimals went to Stripe with the wrong amount, and `1,500` was read as 1.50.

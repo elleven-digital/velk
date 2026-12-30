@@ -454,6 +454,15 @@ test('envio: a foto do celular guarda a largura e a altura como aparece', functi
     }
 });
 
+test('envio: nome de arquivo fora do UTF-8 (script no Windows) ou maior que a coluna é ajustado, não recusado pelo banco', function () {
+    amd_boot();
+    foreach (["caf\xe9.pdf" => 'caf?.pdf', str_repeat('é', 600) . '.pdf' => str_repeat('é', 500)] as $sent => $stored) {
+        $media = (new MediaService())->upload(amd_pdf((string) $sent)['file']);
+        check_same($stored, $media->originalName);
+        check(strlen($media->filename) <= 255, 'cabe no disco: ' . strlen($media->filename));
+    }
+});
+
 test('envio: dois arquivos com o mesmo nome ao mesmo tempo não ficam um por cima do outro', function () {
     amd_boot();
     // O iPhone chama toda foto de "image.jpg". Os dois pedidos escolhem o

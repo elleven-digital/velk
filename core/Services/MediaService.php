@@ -91,11 +91,14 @@ final class MediaService
             ]));
         }
 
-        $originalName = (string) ($uploaded['name'] ?? 'arquivo');
+        // Um script pode mandar o nome fora do UTF-8, ou maior que a coluna:
+        // o MySQL recusaria a gravação.
+        $originalName = mb_substr(mb_scrub((string) ($uploaded['name'] ?? 'arquivo'), 'UTF-8'), 0, 500);
         $ext = self::ALLOWED_MIMES[$mime];
 
         $base = preg_replace('/\.[^.]+$/', '', $originalName) ?? $originalName;
-        $base = \slugify($base);
+        // 200: com o "-1" do nome repetido e a extensão, cabe no limite do disco.
+        $base = rtrim(substr(\slugify($base), 0, 200), '-');
 
         $uploadsPath = App::instance()->config->path('uploads');
         if (!is_dir($uploadsPath)) {

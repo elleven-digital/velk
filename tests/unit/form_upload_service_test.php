@@ -211,6 +211,11 @@ test('store: caso bom — grava no destino, metadados corretos, nome em disco é
     check_same(FUS_PDF_BYTES, (string) file_get_contents($absPath), 'conteúdo gravado bate com o enviado');
 });
 
+test('store: nome fora do UTF-8 é ajustado, para caber no JSON do contato', function () {
+    $meta = fus_track_dest(FormUploadService::store(fus_uploaded(fus_tmp_file(FUS_PDF_BYTES), "caf\xe9.pdf"), ['name' => 'curriculo']));
+    check_same('caf?.pdf', $meta['name']);
+});
+
 // ─── SVG: exige opt-in explícito; quando aceito, é sanitizado ────────────────
 
 test('store: SVG é REJEITADO quando o campo não declara accept (seguro por padrão)', function () {

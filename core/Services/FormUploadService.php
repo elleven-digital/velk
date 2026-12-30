@@ -82,7 +82,7 @@ final class FormUploadService
             throw new FormUploadException('invalid_upload');
         }
 
-        $originalName = mb_substr((string) ($uploaded['name'] ?? 'arquivo'), 0, 255);
+        $originalName = mb_substr(mb_scrub((string) ($uploaded['name'] ?? 'arquivo'), 'UTF-8'), 0, 255);
 
         // MIME real (finfo + magic bytes + promoção zip→OOXML) — mesma
         // detecção do admin, via MediaService::detectMime (agora public).
