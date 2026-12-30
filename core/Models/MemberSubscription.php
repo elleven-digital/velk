@@ -117,6 +117,27 @@ final class MemberSubscription
     }
 
     /**
+     * Assinaturas ATIVAS destes membros, agrupadas por membro, a mais recente
+     * primeiro. Quem não tem nenhuma fica fora do mapa.
+     *
+     * @param list<int> $memberIds
+     * @return array<int, list<array{plan_key:string,status:string}>>
+     */
+    public static function activeByMember(array $memberIds): array
+    {
+        if ($memberIds === []) {
+            return [];
+        }
+        $marks = static fn(array $values): string => implode(',', array_fill(0, count($values), '?'));
+        return self::groupActiveByMember(App::instance()->db->fetchAll(
+            'SELECT member_id, plan_key, status FROM member_subscriptions
+             WHERE member_id IN (' . $marks($memberIds) . ') AND status IN (' . $marks(self::ACTIVE_STATUSES) . ')
+             ORDER BY id DESC',
+            [...$memberIds, ...self::ACTIVE_STATUSES]
+        ));
+    }
+
+    /**
      * Assinaturas ATIVAS do membro, mais recente primeiro. Sem
      * members.multiple_plans deve haver no máximo uma — mais do que isso é
      * anomalia que o admin marca; com a flag, várias (uma por plano).

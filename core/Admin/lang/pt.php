@@ -554,6 +554,7 @@ return [
     'members.col_plan'                  => 'Plano',
     'members.subscription_conflict'     => 'Mais assinaturas ativas do que a regra permite; verifique no Stripe',
     'members.confirm_delete'            => 'Excluir este membro? A ação não pode ser desfeita.',
+    'members.confirm_delete_subscribed' => 'Este membro tem assinatura ativa. Excluir aqui não cancela a cobrança: cancele antes no Stripe. Excluir mesmo assim? A ação não pode ser desfeita.',
 
     'members.new_title'                 => 'Novo membro',
     'members.new_subtitle'              => 'Cadastrar manualmente um membro do site',

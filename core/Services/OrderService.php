@@ -132,7 +132,7 @@ final class OrderService
             if (!$config->isItemTypeSellable($item->type)) {
                 continue;
             }
-            $cents = Money::toCents($item->field('price'));
+            $cents = Money::toCents($item->field('price'), $config->storeCurrency());
             if ($cents === null || $cents <= 0) {
                 continue;
             }

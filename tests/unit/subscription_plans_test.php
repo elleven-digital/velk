@@ -68,17 +68,17 @@ test('buildPlans: onlyActive=false mantém tudo (para o admin)', function () {
 });
 
 test('priceCacheLookup: hit quando o valor bate', function () {
-    $cache = ['basico' => ['month' => ['amount' => 2990, 'price_id' => 'price_abc']]];
-    check_same('price_abc', SubscriptionService::priceCacheLookup($cache, 'basico', 'month', 2990));
+    $cache = ['basico' => ['month' => ['amount' => 2990, 'currency' => 'BRL', 'price_id' => 'price_abc']]];
+    check_same('price_abc', SubscriptionService::priceCacheLookup($cache, 'basico', 'month', 2990, 'BRL'));
 });
 
 test('priceCacheLookup: miss quando o valor mudou', function () {
-    $cache = ['basico' => ['month' => ['amount' => 2990, 'price_id' => 'price_abc']]];
-    check_same(null, SubscriptionService::priceCacheLookup($cache, 'basico', 'month', 3990));
+    $cache = ['basico' => ['month' => ['amount' => 2990, 'currency' => 'BRL', 'price_id' => 'price_abc']]];
+    check_same(null, SubscriptionService::priceCacheLookup($cache, 'basico', 'month', 3990, 'BRL'));
 });
 
 test('priceCacheLookup: miss quando não há entrada', function () {
-    check_same(null, SubscriptionService::priceCacheLookup([], 'basico', 'month', 2990));
+    check_same(null, SubscriptionService::priceCacheLookup([], 'basico', 'month', 2990, 'BRL'));
 });
 
 test('planKeyForStripe: match por product_id', function () {

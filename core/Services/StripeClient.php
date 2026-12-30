@@ -19,9 +19,15 @@ final class StripeClient
     private const API_VERSION = '2024-06-20';
     private const TIMEOUT = 30;
 
+    /**
+     * @param ?\Closure(string $method, string $path, ?array $params, ?string $idempotencyKey): array{0:int,1:string} $transport
+     *        quem leva o pedido e devolve [status HTTP, corpo]; null = cURL.
+     *        Os testes passam um substituto, para não sair para a rede.
+     */
     public function __construct(
         private readonly string $secretKey,
         private readonly string $webhookSecret = '',
+        private readonly ?\Closure $transport = null,
     ) {}
 
     public static function fromEnv(): self
@@ -223,6 +229,26 @@ final class StripeClient
             throw new \RuntimeException('Stripe não configurado (STRIPE_SECRET_KEY ausente).');
         }
 
+        [$code, $raw] = ($this->transport ?? $this->curl(...))($method, $path, $params, $idempotencyKey);
+
+        $data = json_decode($raw, true);
+        if (!is_array($data)) {
+            throw new \RuntimeException('Stripe retornou resposta não-JSON (HTTP ' . $code . ').');
+        }
+        if ($code >= 400) {
+            $error = (array) ($data['error'] ?? []);
+            throw new StripeException(
+                'Erro do Stripe (HTTP ' . $code . '): ' . ($error['message'] ?? 'Erro desconhecido'),
+                (string) ($error['code'] ?? ''),
+                (string) ($error['param'] ?? ''),
+            );
+        }
+        return $data;
+    }
+
+    /** @return array{0:int,1:string} status HTTP e corpo */
+    private function curl(string $method, string $path, ?array $params, ?string $idempotencyKey): array
+    {
         $headers = ['Stripe-Version: ' . self::API_VERSION];
         if ($idempotencyKey !== null && $idempotencyKey !== '') {
             $headers[] = 'Idempotency-Key: ' . $idempotencyKey;
@@ -245,21 +271,8 @@ final class StripeClient
 
         $raw = curl_exec($ch);
         if ($raw === false) {
-            $err = curl_error($ch);
-            curl_close($ch);
-            throw new \RuntimeException('Falha na requisição ao Stripe: ' . $err);
+            throw new \RuntimeException('Falha na requisição ao Stripe: ' . curl_error($ch));
         }
-        $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        curl_close($ch);
-
-        $data = json_decode((string) $raw, true);
-        if (!is_array($data)) {
-            throw new \RuntimeException('Stripe retornou resposta não-JSON (HTTP ' . $code . ').');
-        }
-        if ($code >= 400) {
-            $msg = $data['error']['message'] ?? 'Erro desconhecido';
-            throw new \RuntimeException('Erro do Stripe (HTTP ' . $code . '): ' . $msg);
-        }
-        return $data;
+        return [(int) curl_getinfo($ch, CURLINFO_HTTP_CODE), (string) $raw];
     }
 }

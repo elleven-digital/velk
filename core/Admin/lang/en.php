@@ -554,6 +554,7 @@ return [
     'members.col_plan'                  => 'Plan',
     'members.subscription_conflict'     => 'More active subscriptions than the rule allows; check Stripe',
     'members.confirm_delete'            => 'Delete this member? This action cannot be undone.',
+    'members.confirm_delete_subscribed' => 'This member has an active subscription. Deleting here does not stop the charges: cancel it in Stripe first. Delete anyway? This action cannot be undone.',
 
     'members.new_title'                 => 'New member',
     'members.new_subtitle'              => 'Manually register a site member',

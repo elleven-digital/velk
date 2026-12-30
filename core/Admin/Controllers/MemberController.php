@@ -38,35 +38,33 @@ final class MemberController extends Controller
         $typeFilter = (string) ($request->query['type'] ?? '');
         $typeFilter = $typeFilter !== '' ? $typeFilter : null;
 
+        $total = Member::count($typeFilter);
+        $pg = \Velk\Paginator::make($request->query['page'] ?? null, $total);
+        $members = Member::all($pg['perPage'], $pg['offset'], $typeFilter);
+
+        // Todas as ativas por membro — antes ficava só a mais recente e o
+        // resto sumia, então cobrança dupla era invisível aqui. Lidas mesmo
+        // com os planos desligados: a confirmação de excluir avisa que a
+        // cobrança no Stripe continua.
+        $subscriptions = MemberSubscription::activeByMember(array_column($members, 'id'));
+
         $showPlans = $this->app->config->isSubscriptionsEnabled();
-        $subscriptions = [];
         $subscriptionConflicts = [];
         $planLabels = [];
         if ($showPlans) {
             foreach (\Velk\Services\SubscriptionService::make()->plans(false) as $p) {
                 $planLabels[$p['key']] = $p['name'];
             }
-            $rows = $this->app->db->fetchAll(
-                "SELECT member_id, plan_key, status FROM member_subscriptions
-                 WHERE status IN ('active','trialing','past_due')
-                 ORDER BY id DESC"
-            );
-            // Todas as ativas por membro — antes ficava só a mais recente e o
-            // resto sumia, então cobrança dupla era invisível aqui. Marca quem
-            // excede a regra de cardinalidade (spec 2026-09-07, decisão 3:
-            // detectar e mostrar, não cancelar).
-            $subscriptions = MemberSubscription::groupActiveByMember($rows);
+            // Marca quem excede a regra de cardinalidade (spec 2026-09-07,
+            // decisão 3: detectar e mostrar, não cancelar).
             $multiple = $this->app->config->allowsMultiplePlans();
             foreach ($subscriptions as $mid => $subs) {
                 $subscriptionConflicts[$mid] = MemberSubscription::violatesCardinality(array_column($subs, 'plan_key'), $multiple);
             }
         }
 
-        $total = Member::count($typeFilter);
-        $pg = \Velk\Paginator::make($request->query['page'] ?? null, $total);
-
         return $this->render('members/index', [
-            'members' => Member::all($pg['perPage'], $pg['offset'], $typeFilter),
+            'members' => $members,
             'types' => $this->app->config->memberTypes(),
             'typeFilter' => $typeFilter,
             'total' => $total,
@@ -188,6 +186,7 @@ final class MemberController extends Controller
             'fieldDefs' => $fieldDefs,
             'types' => $types,
             'hasTypes' => $hasTypes,
+            'hasSubscription' => $member !== null && MemberSubscription::activeByMember([$member->id]) !== [],
         ]);
     }
 

@@ -102,7 +102,7 @@
                     <?php endif; ?>
                     <td class="table__actions">
                         <a class="button button--small button--ghost" href="<?= e(admin_url('members/' . $m->id)) ?>"><?= __('common.edit') ?></a>
-                        <form method="post" action="<?= e(admin_url('members/' . $m->id . '/delete')) ?>" data-confirm="<?= __('members.confirm_delete') ?>" style="display:inline">
+                        <form method="post" action="<?= e(admin_url('members/' . $m->id . '/delete')) ?>" data-confirm="<?= isset($subscriptions[$m->id]) ? __('members.confirm_delete_subscribed') : __('members.confirm_delete') ?>" style="display:inline">
                             <?= csrf_field() ?>
                             <button class="button button--small button--danger" type="submit"><?= __('common.delete') ?></button>
                         </form>

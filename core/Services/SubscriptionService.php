@@ -61,7 +61,7 @@ final class SubscriptionService
                 if (!in_array($interval, $intervals, true)) {
                     continue;
                 }
-                $cents = Money::toCents($values[$key . '_price_' . $interval] ?? null);
+                $cents = Money::toCents($values[$key . '_price_' . $interval] ?? null, $currency);
                 if ($cents === null || $cents <= 0) {
                     continue;
                 }
@@ -87,11 +87,16 @@ final class SubscriptionService
         return $out;
     }
 
-    /** PURO. Devolve o price_id em cache se o valor bate, senão null. */
-    public static function priceCacheLookup(array $cache, string $planKey, string $interval, int $cents): ?string
+    /**
+     * PURO. Devolve o price_id em cache se o valor E a moeda batem, senão
+     * null. Entrada sem moeda (antes da v3.12.0) não serve: não há como saber
+     * se foi criada na moeda de hoje.
+     */
+    public static function priceCacheLookup(array $cache, string $planKey, string $interval, int $cents, string $currency): ?string
     {
         $entry = $cache[$planKey][$interval] ?? null;
-        if (is_array($entry) && (int) ($entry['amount'] ?? -1) === $cents && !empty($entry['price_id'])) {
+        if (is_array($entry) && (int) ($entry['amount'] ?? -1) === $cents
+            && ($entry['currency'] ?? null) === $currency && !empty($entry['price_id'])) {
             return (string) $entry['price_id'];
         }
         return null;
@@ -120,8 +125,8 @@ final class SubscriptionService
 
     /**
      * price_id do Stripe que bate com o preço ATUAL do painel. Cria
-     * Product (uma vez) e Price (quando o valor mudou) lazy; atualiza o
-     * cache. Auto-invalidante por comparação de valor.
+     * Product (uma vez) e Price (quando o valor ou a moeda mudou) lazy;
+     * atualiza o cache. Auto-invalidante por comparação dos dois.
      */
     public function ensurePrice(string $planKey, string $interval): string
     {
@@ -133,7 +138,7 @@ final class SubscriptionService
         $currency = (string) $plan['currency'];
 
         $cache = Option::getGroup(self::BILLING_CACHE_KEY);
-        $hit = self::priceCacheLookup($cache, $planKey, $interval, $cents);
+        $hit = self::priceCacheLookup($cache, $planKey, $interval, $cents, $currency);
         if ($hit !== null) {
             return $hit;
         }
@@ -146,7 +151,7 @@ final class SubscriptionService
         }
 
         $price = $this->stripe->createPrice($productId, $cents, $currency, $interval);
-        $cache[$planKey][$interval] = ['amount' => $cents, 'price_id' => (string) $price['id']];
+        $cache[$planKey][$interval] = ['amount' => $cents, 'currency' => $currency, 'price_id' => (string) $price['id']];
         Option::setGroup(self::BILLING_CACHE_KEY, $cache);
 
         return (string) $price['id'];
@@ -164,6 +169,7 @@ final class SubscriptionService
         );
         $id = (string) $customer['id'];
         $member->save(['stripe_customer_id' => $id]);
+        $member->stripeCustomerId = $id;
         return $id;
     }
 
@@ -174,19 +180,49 @@ final class SubscriptionService
         string $successUrl,
         string $cancelUrl
     ): string {
-        $customerId = $this->ensureCustomer($member);
-        $priceId = $this->ensurePrice($planKey, $interval);
-        $session = $this->stripe->createSubscriptionCheckout(
-            $customerId,
-            $priceId,
+        $session = $this->forgettingMissingIds($member, $planKey, fn(): array => $this->stripe->createSubscriptionCheckout(
+            $this->ensureCustomer($member),
+            $this->ensurePrice($planKey, $interval),
             $successUrl,
             $cancelUrl,
             ['member_id' => (string) $member->id, 'plan_key' => $planKey, 'interval' => $interval]
-        );
+        ));
         if (empty($session['url'])) {
             throw new \RuntimeException('Stripe não retornou URL de checkout.');
         }
         return (string) $session['url'];
+    }
+
+    /**
+     * Os ids guardados (cliente, produto, preço) valem para uma conta do
+     * Stripe e um modo. Quem testou com a chave de teste e pôs a de produção
+     * tem guardados ids que ela não conhece, e o mesmo acontece com o que
+     * alguém apagou no painel do Stripe. Quando ele responde que um deles não
+     * existe, esquece só esse e tenta de novo, que cria outro. São três ids,
+     * então três vezes bastam.
+     *
+     * @param \Closure(): array<string, mixed> $request
+     * @return array<string, mixed>
+     */
+    private function forgettingMissingIds(Member $member, string $planKey, \Closure $request): array
+    {
+        for ($left = 3; ; $left--) {
+            try {
+                return $request();
+            } catch (StripeException $e) {
+                if ($left === 0 || $e->stripeCode !== 'resource_missing') {
+                    throw $e;
+                }
+                if ($e->param === 'customer') {
+                    $member->save(['stripe_customer_id' => null]);
+                    $member->stripeCustomerId = null;
+                    continue;
+                }
+                $cache = Option::getGroup(self::BILLING_CACHE_KEY);
+                unset($cache[$planKey]);
+                Option::setGroup(self::BILLING_CACHE_KEY, $cache);
+            }
+        }
     }
 
     public function createPortalSession(Member $member, string $returnUrl): string

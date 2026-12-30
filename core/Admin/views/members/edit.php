@@ -6,6 +6,7 @@
  * @var array $fieldDefs
  * @var array $types
  * @var bool $hasTypes
+ * @var bool $hasSubscription tem assinatura ativa no Stripe
  */
 $isNew = $member === null;
 ?>
@@ -112,7 +113,7 @@ $isNew = $member === null;
         <a class="button button--ghost" href="<?= e(admin_url('members')) ?>"><?= __('common.cancel') ?></a>
         <?php if (!$isNew): ?>
             <span class="spacer"></span>
-            <form method="post" action="<?= e(admin_url('members/' . $member->id . '/delete')) ?>" data-confirm="<?= __('members.confirm_delete') ?>" style="margin:0">
+            <form method="post" action="<?= e(admin_url('members/' . $member->id . '/delete')) ?>" data-confirm="<?= $hasSubscription ? __('members.confirm_delete_subscribed') : __('members.confirm_delete') ?>" style="margin:0">
                 <?= csrf_field() ?>
                 <button class="button button--small button--danger" type="submit"><?= __('common.delete') ?></button>
             </form>

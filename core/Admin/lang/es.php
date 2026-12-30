@@ -554,6 +554,7 @@ return [
     'members.col_plan'                  => 'Plan',
     'members.subscription_conflict'     => 'Más suscripciones activas de las que permite la regla; revise Stripe',
     'members.confirm_delete'            => '¿Eliminar este miembro? Esta acción no se puede deshacer.',
+    'members.confirm_delete_subscribed' => 'Este miembro tiene una suscripción activa. Eliminarlo aquí no detiene los cobros: cancélala antes en Stripe. ¿Eliminar de todos modos? Esta acción no se puede deshacer.',
 
     'members.new_title'                 => 'Nuevo miembro',
     'members.new_subtitle'              => 'Registrar manualmente un miembro del sitio',

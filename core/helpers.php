@@ -1635,14 +1635,18 @@ if (!function_exists('item_purchasable')) {
 }
 
 if (!function_exists('item_price')) {
-    /** Preço do item: ['amount'=>centavos, 'formatted'=>'R$ ...'] ou null. */
+    /**
+     * Preço do item: ['amount'=>centavos, 'formatted'=>'R$ ...'] ou null.
+     * `amount` vai na menor unidade da moeda da loja, como no Stripe: 1500
+     * ienes são 1500, não 150000.
+     */
     function item_price(\Velk\Models\Item $item): ?array
     {
-        $cents = \Velk\Services\Money::toCents($item->field('price'));
+        $currency = \Velk\App::instance()->config->storeCurrency();
+        $cents = \Velk\Services\Money::toCents($item->field('price'), $currency);
         if ($cents === null || $cents <= 0) {
             return null;
         }
-        $currency = \Velk\App::instance()->config->storeCurrency();
         return ['amount' => $cents, 'formatted' => \Velk\Services\Money::format($cents, $currency)];
     }
 }

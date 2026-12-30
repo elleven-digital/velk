@@ -4100,6 +4100,13 @@ field of that screen (blank = `BRL`). The store uses `store.currency` in
 They are independent: a site that sells in dollars and charges subscriptions
 in dollars sets both.
 
+A price is typed as people write it (`49,90`, `49.90`, `1.500`, `1,500`) and
+goes to Stripe in the currency's smallest unit: cents for most, the number
+itself for the ones without cents (`JPY`, `CLP`, `KRW`…), thousandths for
+`KWD` and the other three-decimal ones. `item_price()['amount']` and the
+amounts of an order are in that unit too: don't divide by 100 in a theme,
+print `formatted`.
+
 Things that follow from the design and are worth knowing before the first
 client asks:
 
@@ -4151,7 +4158,14 @@ client asks:
   Stripe's dashboard shows failed deliveries; there is no panel indicator yet.
 
 Use Stripe's **test mode** keys during development; the flows are identical
-and the dashboard lets you replay events. Reactions to a confirmed payment
+and the dashboard lets you replay events. Going live is swapping the keys and
+the webhook secrets: the customer, product and price ids kept from test mode
+don't exist in live mode, and the first checkout replaces them on its own. Delete
+the members you tested with — a test subscription stays active here, since its
+webhooks stop arriving. Deleting a member never cancels anything in Stripe;
+the panel says so before deleting someone with an active subscription.
+
+Reactions to a confirmed payment
 (e-mail, CRM, unlocking content) go through the `payment_webhook` hook —
 see the section above.
 
