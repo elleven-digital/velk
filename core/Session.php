@@ -226,6 +226,36 @@ final class Session
     }
 
     /**
+     * Guarda sob `$key` uma marca da senha com que o login foi feito, para
+     * credentialHolds(). Não é o hash: a pasta de sessões não ganha nada que
+     * sirva para adivinhar a senha.
+     */
+    public function rememberCredential(string $key, string $passwordHash): void
+    {
+        $this->put($key, self::credentialMark($passwordHash));
+    }
+
+    /**
+     * A conta ainda tem a senha com que este login foi feito? Trocar a senha
+     * encerra os logins abertos em outros aparelhos. Uma sessão de antes desta
+     * marca existir a ganha agora, em vez de cair na atualização.
+     */
+    public function credentialHolds(string $key, string $passwordHash): bool
+    {
+        $known = $this->get($key);
+        if (!is_string($known)) {
+            $this->rememberCredential($key, $passwordHash);
+            return true;
+        }
+        return hash_equals($known, self::credentialMark($passwordHash));
+    }
+
+    private static function credentialMark(string $passwordHash): string
+    {
+        return substr(hash('sha256', $passwordHash), 0, 32);
+    }
+
+    /**
      * Onde e por quanto tempo os DADOS da sessão vivem. Pura, a não ser pela
      * pasta: cria `storage/sessions` (0700) se faltar — testável sem sessão.
      *
@@ -280,10 +310,16 @@ final class Session
      * ligado ali (1 em cada 100 aberturas apaga o que passou do prazo), mesmo
      * onde o host o desliga (`gc_probability = 0` no Debian).
      *
+     * `use_strict_mode` recusa o id de sessão que o servidor não criou: sem
+     * ele, um cookie plantado no navegador de alguém viraria uma sessão
+     * válida, com id conhecido por quem o plantou. O PHP vem com ele
+     * desligado.
+     *
      * @param array{lifetime: int, save_path: ?string} $settings
      */
     public static function applyStorageSettings(array $settings): void
     {
+        ini_set('session.use_strict_mode', '1');
         ini_set('session.gc_maxlifetime', (string) $settings['lifetime']);
         if ($settings['save_path'] !== null) {
             session_save_path($settings['save_path']);

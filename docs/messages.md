@@ -141,7 +141,7 @@ ver. O `getMessage()` da exceção mantém o detalhe para o log.
 
 | Código | Params | Quando |
 |---|---|---|
-| `signed_in` | — | entrou |
+| `signed_in` | — | entrou — por `fetch`, a resposta traz `redirect` quando uma página pediu o login |
 | `signed_out` | — | saiu |
 | `credentials_missing` | — | email ou senha em branco |
 | `invalid_credentials` | — | email ou senha errados |

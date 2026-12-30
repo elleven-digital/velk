@@ -11,6 +11,9 @@ final class Auth
     /** Carimbo do último uso do painel, na sessão. */
     public const SEEN_KEY = '_admin_seen_at';
 
+    /** Marca da senha com que o login foi feito, na sessão. */
+    private const CREDENTIAL_KEY = '_admin_credential';
+
     /** Padrão de ADMIN_SESSION_LIFETIME: 2 dias sem usar o painel. */
     public const DEFAULT_LIFETIME = 60 * 60 * 24 * 2;
 
@@ -48,7 +51,7 @@ final class Auth
         if ($row === null) {
             // Dummy verify keeps timing roughly constant between "email
             // not found" and "wrong password" — same as MemberAuth.
-            password_verify($password, '$2y$10$invalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinva');
+            password_verify($password, DecoyHash::like($this->db, 'users'));
             return null;
         }
 
@@ -68,8 +71,14 @@ final class Auth
     public function login(User $user): void
     {
         $this->session->regenerate();
+        // O token dos formulários de antes do login não vale depois dele.
+        $this->session->forget('_csrf');
         $this->session->put('user_id', $user->id);
         $this->session->put(self::SEEN_KEY, time());
+        $this->session->rememberCredential(
+            self::CREDENTIAL_KEY,
+            (string) $this->db->fetchColumn('SELECT password_hash FROM users WHERE id = ?', [$user->id])
+        );
         $this->cachedUser = $user;
         $this->expired = false;
     }
@@ -89,13 +98,21 @@ final class Auth
     }
 
     /**
-     * Há um admin logado — e dentro do limite de inatividade. Passado o
-     * limite, o login do admin sai da sessão (o de membro, se houver, fica).
-     * Só confere: quem conta como uso é touch(), chamado pelas telas do
-     * painel; o site público perguntar se há admin (a prévia de rascunho)
-     * não renova nada.
+     * Há um admin logado: dentro do limite de inatividade, com a conta de pé e
+     * a mesma senha de quando entrou. Só confere: quem conta como uso é
+     * touch(), chamado pelas telas do painel; o site público perguntar se há
+     * admin (a prévia de rascunho) não renova nada.
      */
     public function check(): bool
+    {
+        return $this->user() !== null;
+    }
+
+    /**
+     * A sessão tem um login do painel dentro do limite de inatividade? Passado
+     * o limite, ele sai da sessão (o de membro, se houver, fica).
+     */
+    private function hasLiveLogin(): bool
     {
         if (!$this->session->has('user_id')) {
             return false;
@@ -128,11 +145,11 @@ final class Auth
 
     public function user(): ?User
     {
+        if (!$this->hasLiveLogin()) {
+            return null;
+        }
         if ($this->cachedUser !== null) {
             return $this->cachedUser;
-        }
-        if (!$this->check()) {
-            return null;
         }
 
         $userId = $this->session->get('user_id');
@@ -141,8 +158,10 @@ final class Auth
         }
 
         $row = $this->db->fetch('SELECT * FROM users WHERE id = ? LIMIT 1', [(int) $userId]);
-        if ($row === null) {
+        if ($row === null || !$this->session->credentialHolds(self::CREDENTIAL_KEY, (string) $row['password_hash'])) {
+            // Conta apagada, ou senha trocada depois deste login.
             $this->session->forget('user_id');
+            $this->session->forget(self::CREDENTIAL_KEY);
             return null;
         }
 
@@ -154,6 +173,7 @@ final class Auth
     {
         $this->session->forget('user_id');
         $this->session->forget(self::SEEN_KEY);
+        $this->session->forget(self::CREDENTIAL_KEY);
         $this->session->regenerate();
         $this->cachedUser = null;
     }

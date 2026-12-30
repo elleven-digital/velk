@@ -307,6 +307,6 @@ final class TermController extends Controller
     private function backWithError(Request $request, string $taxonomy, ValidationException $e): Response
     {
         $this->app->session->flash('error', $e->getMessage());
-        return Response::redirect($request->server['REQUEST_URI'] ?? admin_url("taxonomies/{$taxonomy}"));
+        return Response::redirect(Request::selfUrl($request->server));
     }
 }

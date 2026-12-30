@@ -3165,6 +3165,9 @@ by every site on the server. So `Session` now sets, before `session_start()`
   be listable by other users of a shared server), and PHP's own GC on
   (`gc_probability = 1`, `gc_divisor = 100`), because nothing else cleans it.
 
+`session.use_strict_mode` is on as well: only an id the server created opens a
+session, so a cookie planted in someone's browser is worth nothing.
+
 A folder that can't be created or written, `SESSION_PATH=` (empty), or a
 php.ini handler that isn't `files` (Redis, Memcached) keep the host's
 settings — never an error page. `storage/` is denied to the public by
@@ -3216,6 +3219,14 @@ it right after `session_start()` whenever the request brought the same id the
 session has (`Session::cookieNeedsRefresh()`), valid for `session.lifetime` —
 the longer of the two limits. It only happens on requests that already open
 the session, so anonymous cached pages are untouched.
+
+**A new password ends every other login of that account** — panel users and
+members alike, whoever changed it (the person, the "forgot my password" link,
+another admin). The session keeps a mark of the stored password
+(`Session::rememberCredential()`), checked on every request that reads the
+login; it is a cut SHA-256 of the stored hash, never the hash itself. Whoever changes their own
+password in the panel stays signed in on that browser. A session from before
+the mark existed gets one on first use.
 
 No keepalive (a request every few minutes while a tab is open) and no
 "remember me": the limits are long enough that neither earns its cost. The
@@ -3989,6 +4000,15 @@ Restricting a page:
 <?php member_require(); ?>             <!-- redirects to login if not auth'd -->
 <?php member_require_type('client'); ?> <!-- 'client' type only -->
 ```
+
+After the login the engine takes the person back to the page that asked for
+it. A login form sent with `fetch` (`Accept: application/json`) gets
+`{"status":"success","code":"signed_in","redirect":"/that-page"}` instead of a
+redirect, and the theme navigates; without a page waiting there is no
+`redirect` key. The address kept is always a path of this site
+(`Request::selfUrl()`) — never store or redirect to the raw `REQUEST_URI`:
+`//other.com/account` is routed as `/account`, and as a `Location` it is
+another domain.
 
 ### Admin panel
 

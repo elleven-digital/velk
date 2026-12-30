@@ -24,6 +24,9 @@ final class MemberAuth
     /** Carimbo do último uso do site pelo membro, na sessão. */
     public const SEEN_KEY = '_member_seen_at';
 
+    /** Marca da senha com que o login foi feito, na sessão. */
+    private const CREDENTIAL_KEY = '_member_credential';
+
     /** Padrão de MEMBER_SESSION_LIFETIME: 30 dias sem usar o site. */
     public const DEFAULT_LIFETIME = 60 * 60 * 24 * 30;
 
@@ -63,7 +66,7 @@ final class MemberAuth
             // Run a dummy password_verify to keep the timing roughly
             // constant between "user exists, wrong password" and "user
             // doesn't exist" — small but worth the line.
-            password_verify($password, '$2y$10$invalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinva');
+            password_verify($password, DecoyHash::like($this->db, 'members'));
             return null;
         }
 
@@ -95,19 +98,36 @@ final class MemberAuth
     public function loginAs(Member $member): void
     {
         $this->session->regenerate();
+        // O token dos formulários de antes do login não vale depois dele. Com
+        // um admin na mesma sessão ele já foi trocado quando o admin entrou, e
+        // trocar de novo faria o painel aberto em outra aba perder o que foi
+        // escrito.
+        if (!$this->session->has('user_id')) {
+            $this->session->forget('_csrf');
+        }
         $this->session->put('member_id', $member->id);
         $this->session->put(self::SEEN_KEY, time());
+        $this->session->rememberCredential(
+            self::CREDENTIAL_KEY,
+            (string) $this->db->fetchColumn('SELECT password_hash FROM members WHERE id = ?', [$member->id])
+        );
         $this->cachedMember = $member;
         $member->touchLogin();
     }
 
+    /** Há um membro logado, com a conta de pé e a mesma senha de quando entrou. */
+    public function check(): bool
+    {
+        return $this->member() !== null;
+    }
+
     /**
-     * Há um membro logado — e dentro do limite de inatividade, que cada
-     * consulta renova: para o membro, usar o site é qualquer página que leia
-     * o login dele (o cabeçalho com "Minha conta", uma área restrita).
+     * A sessão tem um login de membro dentro do limite de inatividade, que
+     * cada consulta renova? Para o membro, usar o site é qualquer página que
+     * leia o login dele (o cabeçalho com "Minha conta", uma área restrita).
      * Passado o limite, o login do membro sai da sessão (o do admin fica).
      */
-    public function check(): bool
+    private function hasLiveLogin(): bool
     {
         if (!$this->session->has('member_id')) {
             return false;
@@ -123,11 +143,11 @@ final class MemberAuth
 
     public function member(): ?Member
     {
+        if (!$this->hasLiveLogin()) {
+            return null;
+        }
         if ($this->cachedMember !== null) {
             return $this->cachedMember;
-        }
-        if (!$this->check()) {
-            return null;
         }
 
         $memberId = $this->session->get('member_id');
@@ -136,9 +156,10 @@ final class MemberAuth
         }
 
         $row = $this->db->fetch('SELECT * FROM members WHERE id = ? LIMIT 1', [(int) $memberId]);
-        if ($row === null) {
-            // Member was deleted while logged in — clear the stale session.
+        if ($row === null || !$this->session->credentialHolds(self::CREDENTIAL_KEY, (string) $row['password_hash'])) {
+            // Conta apagada, ou senha trocada depois deste login.
             $this->session->forget('member_id');
+            $this->session->forget(self::CREDENTIAL_KEY);
             return null;
         }
 
@@ -150,6 +171,7 @@ final class MemberAuth
     {
         $this->session->forget('member_id');
         $this->session->forget(self::SEEN_KEY);
+        $this->session->forget(self::CREDENTIAL_KEY);
         $this->session->regenerate();
         $this->cachedMember = null;
     }

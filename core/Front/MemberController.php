@@ -121,13 +121,7 @@ final class MemberController
         $app->session->forget(self::PENDING_2FA_KEY);
         $app->memberAuth->loginAs($member);
 
-        $intended = $app->session->get('_member_intended');
-        if (is_string($intended) && $intended !== '') {
-            $app->session->forget('_member_intended');
-            return Response::redirect($intended);
-        }
-
-        return $this->respond($request, $back, 'success', 'signed_in');
+        return $this->signedIn($request, $back);
     }
 
     /**
@@ -169,13 +163,7 @@ final class MemberController
         $app->session->forget(self::PENDING_2FA_KEY);
         $app->memberAuth->loginAs($member);
 
-        $intended = $app->session->get('_member_intended');
-        if (is_string($intended) && $intended !== '') {
-            $app->session->forget('_member_intended');
-            return Response::redirect($intended);
-        }
-
-        return $this->respond($request, $back, 'success', 'signed_in');
+        return $this->signedIn($request, $back);
     }
 
     /** POST-only resend for the member code — cooldown + hourly cap. */
@@ -523,7 +511,9 @@ final class MemberController
 
         $member = $app->memberAuth->member();
         if ($member === null) {
-            $app->session->put('_member_intended', $_SERVER['REQUEST_URI'] ?? '/');
+            // A página do botão, não este endereço: ele só atende o envio do
+            // formulário, e abri-lo depois do login dava 404.
+            $app->session->put('_member_intended', Request::selfUrl(['REQUEST_URI' => $back]));
             return Response::redirect($app->basePath . ($app->config->memberRoutes()['login'] ?? '/member/login'));
         }
 
@@ -658,6 +648,28 @@ final class MemberController
             return null;
         }
         return Member::find((int) $pending['id']);
+    }
+
+    /**
+     * Fim do login, com ou sem o código por e-mail: segue para a página que
+     * pediu o login, se houver uma guardada. Quem mandou o formulário por
+     * fetch() recebe o destino em `redirect` — um redirect de verdade seria
+     * seguido pelo fetch(), que receberia o HTML da página no lugar do JSON.
+     */
+    private function signedIn(Request $request, string $back): Response
+    {
+        $session = App::instance()->session;
+        $intended = $session->get('_member_intended');
+        $session->forget('_member_intended');
+
+        // Só um caminho deste site: "//outro.com" é outro domínio.
+        if (!is_string($intended) || preg_match('~^/(?![/\\\\])~', $intended) !== 1) {
+            return $this->respond($request, $back, 'success', 'signed_in');
+        }
+        if ($request->wantsJson()) {
+            return Response::json(['status' => 'success', 'code' => 'signed_in', 'redirect' => $intended]);
+        }
+        return Response::redirect($intended);
     }
 
     private function backUrl(Request $request): string

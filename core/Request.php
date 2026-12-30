@@ -83,6 +83,26 @@ final class Request
     }
 
     /**
+     * O endereço de uma requisição como destino de redirect: caminho e query
+     * string, sempre deste site.
+     *
+     * O REQUEST_URI cru não serve: `//outro.com/minha-conta` é roteado como
+     * `/minha-conta`, e num `Location` o navegador lê as duas barras como o
+     * começo de outro domínio (a barra invertida vale o mesmo para ele).
+     *
+     * @param array<string,mixed> $server `$_SERVER`
+     */
+    public static function selfUrl(array $server): string
+    {
+        $uri = (string) ($server['REQUEST_URI'] ?? '');
+        $path = parse_url($uri, PHP_URL_PATH);
+        $query = parse_url($uri, PHP_URL_QUERY);
+
+        return '/' . ltrim(is_string($path) ? $path : '', '/\\')
+            . (is_string($query) && $query !== '' ? '?' . $query : '');
+    }
+
+    /**
      * O caminho como o roteador o vê: barras das pontas normalizadas e o
      * base path da instalação (`APP_BASE_PATH`, subdiretório) tirado — só
      * quando ele é o segmento inteiro (`/velk` ou `/velk/…`, nunca

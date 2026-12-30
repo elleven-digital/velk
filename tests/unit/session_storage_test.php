@@ -119,6 +119,9 @@ test('sessão: aplicar as configurações ajusta gc_maxlifetime, save_path e o G
         ini_set('session.gc_probability', (string) $antes['gc_probability']);
         Session::applyStorageSettings(['lifetime' => 1800, 'save_path' => null]);
         check_same('1800', ini_get('session.gc_maxlifetime'));
+
+        // Só vale um id de sessão que o servidor criou.
+        check_same('1', ini_get('session.use_strict_mode'));
         check_same($antes['save_path'], session_save_path());
         check_same((string) $antes['gc_probability'], ini_get('session.gc_probability'));
     } finally {

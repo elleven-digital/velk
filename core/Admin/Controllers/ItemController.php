@@ -497,6 +497,6 @@ final class ItemController extends Controller
     private function backWithError(Request $request, string $type, ValidationException $e): Response
     {
         $this->app->session->flash('error', $e->getMessage());
-        return Response::redirect($request->server['REQUEST_URI'] ?? admin_url("items/{$type}"));
+        return Response::redirect(Request::selfUrl($request->server));
     }
 }

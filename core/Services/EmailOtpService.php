@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Velk\Services;
 
 use Velk\App;
+use Velk\DecoyHash;
 use Velk\Mailer;
 use Velk\View;
 
@@ -87,9 +88,13 @@ final class EmailOtpService
 
     /**
      * Check a submitted code. Constant-time comparison via
-     * password_verify; each wrong guess increments `attempts` and the
-     * code dies after MAX_ATTEMPTS. Success consumes the code (single
+     * password_verify; every guess spends one of the MAX_ATTEMPTS and the
+     * last wrong one kills the code. Success consumes the code (single
      * use) — replaying the same code fails.
+     *
+     * The attempt is spent BEFORE the comparison, in one UPDATE that also
+     * checks the limit: counting after it let simultaneous requests all read
+     * the same counter and guess far more than MAX_ATTEMPTS times.
      */
     public function verify(string $subjectType, int $subjectId, string $code): bool
     {
@@ -106,32 +111,38 @@ final class EmailOtpService
         if ($row === null) {
             // No pending code — burn comparable time anyway so "code
             // expired" and "wrong code" aren't distinguishable by timing.
-            password_verify($code, '$2y$10$invalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinva');
+            password_verify($code, DecoyHash::fresh());
             return false;
         }
 
-        if ((int) $row['attempts'] >= self::MAX_ATTEMPTS) {
-            // Defensive: should already be marked used by the increment
-            // path below, but never trust a counter you didn't just read.
-            // NOW() (not PHP's date()) — same single-clock rule as issue().
-            $db->query('UPDATE email_otp_codes SET used_at = NOW() WHERE id = ?', [(int) $row['id']]);
+        $id = (int) $row['id'];
+        $spent = $db->query(
+            'UPDATE email_otp_codes SET attempts = attempts + 1
+             WHERE id = ? AND used_at IS NULL AND attempts < ?',
+            [$id, self::MAX_ATTEMPTS]
+        )->rowCount();
+        if ($spent !== 1) {
             return false;
         }
 
         if (!password_verify(trim($code), (string) $row['code_hash'])) {
-            $attempts = (int) $row['attempts'] + 1;
-            if ($attempts >= self::MAX_ATTEMPTS) {
-                $db->query(
-                    'UPDATE email_otp_codes SET attempts = ?, used_at = NOW() WHERE id = ?',
-                    [$attempts, (int) $row['id']]
-                );
-            } else {
-                $db->update('email_otp_codes', ['attempts' => $attempts], ['id' => (int) $row['id']]);
-            }
+            // NOW() (not PHP's date()) — same single-clock rule as issue().
+            $db->query(
+                'UPDATE email_otp_codes SET used_at = NOW()
+                 WHERE id = ? AND used_at IS NULL AND attempts >= ?',
+                [$id, self::MAX_ATTEMPTS]
+            );
             return false;
         }
 
-        $db->query('UPDATE email_otp_codes SET used_at = NOW() WHERE id = ?', [(int) $row['id']]);
+        // Of two requests with the right code, only one consumes it.
+        $consumed = $db->query(
+            'UPDATE email_otp_codes SET used_at = NOW() WHERE id = ? AND used_at IS NULL',
+            [$id]
+        )->rowCount();
+        if ($consumed !== 1) {
+            return false;
+        }
 
         // Opportunistic GC — same pattern as MemberPasswordReset::purge().
         // Rows older than a day are useless (TTL is 10 min); deleting on

@@ -1365,7 +1365,7 @@ if (!function_exists('member_require')) {
     {
         if (member_check()) return;
         $app = \Velk\App::instance();
-        $app->session->put('_member_intended', $_SERVER['REQUEST_URI'] ?? '/');
+        $app->session->put('_member_intended', \Velk\Request::selfUrl($_SERVER));
         $target = $loginUrl ?? member_route('login');
         header('Location: ' . $target, true, 302);
         exit;
@@ -1576,7 +1576,7 @@ if (!function_exists('member_require_plan')) {
         $app = \Velk\App::instance();
 
         if (!member_check()) {
-            $app->session->put('_member_intended', $_SERVER['REQUEST_URI'] ?? '/');
+            $app->session->put('_member_intended', \Velk\Request::selfUrl($_SERVER));
             header('Location: ' . member_route('login'), true, 302);
             exit;
         }

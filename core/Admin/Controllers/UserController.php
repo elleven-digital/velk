@@ -161,6 +161,11 @@ final class UserController extends Controller
                     $user->save($saveData);
                     if ($password !== '') {
                         $user->setPassword($password);
+                        // A senha nova encerra os logins abertos da conta —
+                        // menos este, de quem acabou de trocar a própria.
+                        if ($isSelf) {
+                            $this->app->auth->login($user);
+                        }
                     }
                 }
                 $this->app->session->flash('success', __('users.flash_saved'));
