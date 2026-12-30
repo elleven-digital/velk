@@ -11,11 +11,11 @@
 $label = (string) ($form['label'] ?? $formId);
 ?>
 <!DOCTYPE html>
-<html lang="pt-BR">
+<html lang="<?= e(\Velk\App::instance()->adminI18n->current()) ?>">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Novo envio — <?= e($label) ?></title>
+<title><?= __('email.lead.page_title', ['form' => $label]) ?></title>
 </head>
 <body style="margin:0;padding:0;background:#f5f5f6;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;color:#0a0a0a;">
 <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="background:#f5f5f6;padding:32px 16px;">
@@ -30,7 +30,7 @@ $label = (string) ($form['label'] ?? $formId);
               // trazia, e é onde a procedência basta. ?>
         <tr>
           <td style="padding:24px 32px 4px;">
-            <p style="margin:0;font-size:12px;color:#6b6b6b;text-transform:uppercase;letter-spacing:0.06em;font-weight:500;">Novo preenchimento</p>
+            <p style="margin:0;font-size:12px;color:#6b6b6b;text-transform:uppercase;letter-spacing:0.06em;font-weight:500;"><?= __('email.lead.heading') ?></p>
             <h1 style="margin:6px 0 0;font-size:22px;font-weight:600;letter-spacing:-0.02em;line-height:1.2;color:#0a0a0a;"><?= e($label) ?></h1>
           </td>
         </tr>
@@ -61,7 +61,7 @@ $label = (string) ($form['label'] ?? $formId);
                       <?= e((string) ($rawValue['name'] ?? '')) ?>
                       <span style="color:#6b6b6b;font-size:12px;">(<?= e(human_filesize((int) ($rawValue['size'] ?? 0))) ?>)</span>
                       <br>
-                      <a href="<?= e(absolute_admin_url($submission->adminPath() . '/file/' . $name)) ?>" style="color:#0a0a0a;">Baixar no painel</a>
+                      <a href="<?= e(absolute_admin_url($submission->adminPath() . '/file/' . $name)) ?>" style="color:#0a0a0a;"><?= __('email.lead.download') ?></a>
                     <?php else: ?>
                       <?= $value === '' ? '<span style="color:#a3a3a3">—</span>' : e($value) ?>
                     <?php endif; ?>
@@ -87,7 +87,7 @@ $label = (string) ($form['label'] ?? $formId);
               <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="border-collapse:collapse;border-top:1px solid #e6e6e8;">
                 <tr>
                   <td colspan="2" style="padding:14px 0 6px;font-size:11px;color:#6b6b6b;text-transform:uppercase;letter-spacing:0.06em;font-weight:500;">
-                    Origem
+                    <?= __('email.lead.source') ?>
                   </td>
                 </tr>
                 <?php foreach ($paramRows as $label => $val): ?>
@@ -108,12 +108,12 @@ $label = (string) ($form['label'] ?? $formId);
         <tr>
           <td style="padding:16px 32px 24px;">
             <p style="margin:0;font-size:11px;color:#888;line-height:1.5;">
-              Recebido em <?= e(date('d/m/Y H:i:s', strtotime($submission->createdAt))) ?>
+              <?= __('email.lead.received', ['date' => date('d/m/Y H:i:s', strtotime($submission->createdAt))]) ?>
               <?php if ($submission->ip): ?> · IP <?= e($submission->ip) ?><?php endif; ?>
               <?php if ($submission->referer): ?>
                 <?php // Inscrição de formulário de template guarda só o caminho (`_page`): no e-mail o link precisa do domínio. ?>
                 <?php $refererHref = str_starts_with((string) $submission->referer, '/') ? rtrim(app_origin(), '/') . $submission->referer : (string) $submission->referer; ?>
-                · de <a href="<?= e($refererHref) ?>" style="color:#0a0a0a;"><?= e($submission->referer) ?></a>
+                · <?= __('email.lead.from_page') ?> <a href="<?= e($refererHref) ?>" style="color:#0a0a0a;"><?= e($submission->referer) ?></a>
               <?php endif; ?>
             </p>
           </td>
@@ -121,7 +121,7 @@ $label = (string) ($form['label'] ?? $formId);
       </table>
 
       <p style="margin:16px 0 0;font-size:11px;color:#999;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;">
-        <?= e($siteName) ?> · Envio automático pelo formulário <code style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;background:#fff;padding:1px 4px;border-radius:3px;border:1px solid #e6e6e8;"><?= e($formId) ?></code>
+        <?= e($siteName) ?> · <?= __('email.lead.footer') ?> <code style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;background:#fff;padding:1px 4px;border-radius:3px;border:1px solid #e6e6e8;"><?= e($formId) ?></code>
       </p>
     </td>
   </tr>

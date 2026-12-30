@@ -63,6 +63,7 @@ test('conexão: erro de configuração não é repetido', function () {
 });
 
 test('indisponível: página genérica; o detalhe só entra quando passado, escapado', function () {
+    $_SERVER['HTTP_ACCEPT_LANGUAGE'] = 'pt-BR';
     $html = Maintenance::render('unavailable');
     check(str_contains($html, 'Site temporariamente indisponível'), 'título');
     check(!str_contains($html, 'http-equiv="refresh"'), 'sem auto-refresh, que somaria carga');

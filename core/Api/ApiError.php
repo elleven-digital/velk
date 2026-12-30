@@ -71,9 +71,10 @@ final class ApiError extends \RuntimeException
         return new self(405, 'method_not_allowed', __raw('api.error.method_not_allowed'), allow: $allow);
     }
 
-    public static function tooLarge(): self
+    /** `$message`: a do MediaService, que diz o limite daquele tipo de arquivo. */
+    public static function tooLarge(?string $message = null): self
     {
-        return new self(413, 'too_large', __raw('api.error.too_large'));
+        return new self(413, 'too_large', $message ?? __raw('api.error.too_large'));
     }
 
     /** Upload sem o campo `file` (ou com ele vazio). */

@@ -46,20 +46,7 @@ final class FormLeadEffects
             return;
         }
 
-        $siteName = (string) (App::instance()->config->site('site.name') ?? 'Velk');
-        $subjectTpl = (string) ($form['subject'] ?? sprintf('[%s] Novo envio em %s', $siteName, (string) ($form['label'] ?? $formId)));
-        $subject = self::interpolate($subjectTpl, $values);
-
-        $emailView = new View(App::instance()->config->path('core') . '/Admin/views');
-        $html = $emailView->render('emails/form-submission', [
-            'form'       => $form,
-            'formId'     => $formId,
-            'siteName'   => $siteName,
-            'submission' => $submission,
-            'values'     => $values,
-            'fields'     => (array) ($form['fields'] ?? []),
-        ]);
-
+        [$subject, $html] = self::teamEmail($formId, $form, $submission, $values);
         $mailer = Mailer::fromEnv();
         $sentTo = [];
         $errors = [];
@@ -85,6 +72,38 @@ final class FormLeadEffects
         }
     }
 
+    /**
+     * O assunto e o HTML do aviso à equipe, no idioma do site: quem recebe
+     * pode nem ter conta no painel.
+     *
+     * @return array{0: string, 1: string}
+     */
+    public static function teamEmail(string $formId, array $form, Lead $submission, array $values): array
+    {
+        $app = App::instance();
+        $i18n = $app->adminI18n;
+        $previous = $i18n->current();
+        $locale = strtolower(substr($app->config->defaultLanguage(), 0, 2));
+        $i18n->setCurrent(in_array($locale, $i18n->available(), true) ? $locale : 'en');
+        try {
+            $siteName = (string) ($app->config->site('site.name') ?? 'Velk');
+            $subject = (string) ($form['subject'] ?? __raw('email.lead.subject', [
+                'site' => $siteName,
+                'form' => (string) ($form['label'] ?? $formId),
+            ]));
+            $html = (new View($app->config->path('core') . '/Admin/views'))->render('emails/form-submission', [
+                'form'       => $form,
+                'formId'     => $formId,
+                'siteName'   => $siteName,
+                'submission' => $submission,
+                'values'     => $values,
+                'fields'     => (array) ($form['fields'] ?? []),
+            ]);
+            return [self::interpolate($subject, $values), $html];
+        } finally {
+            $i18n->setCurrent($previous);
+        }
+    }
 
     /**
      * Invokes user-defined webhook function(s) for a form. The function name(s)
@@ -261,8 +280,9 @@ final class FormLeadEffects
     public static function interpolate(string $template, array $values): string
     {
         return preg_replace_callback('/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/', function ($m) use ($values) {
-            $key = $m[1];
-            return isset($values[$key]) ? (string) $values[$key] : $m[0];
+            $value = $values[$m[1]] ?? $m[0];
+            // Campo de arquivo: o valor é o metadado do upload.
+            return is_array($value) ? (string) ($value['name'] ?? '') : (string) $value;
         }, $template) ?? $template;
     }
 }

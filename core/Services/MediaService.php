@@ -37,15 +37,6 @@ final class MediaService
         'application/zip' => 'zip',
     ];
 
-    /** Rótulos pt-BR por categoria pra mensagens de erro de tamanho. */
-    private const CATEGORY_LABELS = [
-        'image' => 'imagens',
-        'video' => 'vídeo',
-        'audio' => 'áudio',
-        'document' => 'documentos',
-        'archive' => 'arquivos compactados',
-    ];
-
     /**
      * Process a $_FILES entry, validate, persist file + DB row.
      *
@@ -72,7 +63,7 @@ final class MediaService
 
         $tmp = (string) ($uploaded['tmp_name'] ?? '');
         if ($tmp === '' || (!is_uploaded_file($tmp) && !is_file($tmp))) {
-            throw new \RuntimeException('Upload inválido.');
+            throw new \RuntimeException(__raw('media.error_invalid'));
         }
 
         $mime = self::detectMime($tmp, (string) ($uploaded['name'] ?? 'arquivo'));
@@ -82,21 +73,22 @@ final class MediaService
             // (HEIC from iPhones, PSD, corrupted images, etc.). The file is
             // already rejected, so there's no information leak.
             $diag = self::diagnoseMime($tmp);
-            throw new \RuntimeException(sprintf(
-                'Tipo de arquivo não permitido. Detecção retornou: %s · Primeiros bytes: %s',
-                $diag['summary'],
-                $diag['hex']
-            ));
+            throw new \RuntimeException(__raw('media.error_type', ['type' => $diag['summary'], 'bytes' => $diag['hex']]));
         }
 
         // Limite por categoria — o mime precisa vir antes pra saber qual vale.
         $maxSize = self::maxSizeFor($mime);
         if ($size > $maxSize) {
-            throw new MediaTooLargeException(sprintf(
-                'Arquivo muito grande (máximo %d MB para %s).',
-                (int) round($maxSize / 1024 / 1024),
-                self::CATEGORY_LABELS[\Velk\Models\Media::categoryOf($mime)] ?? 'este tipo'
-            ));
+            throw new MediaTooLargeException(__raw('media.error_too_large', [
+                'limit' => (string) (int) round($maxSize / 1024 / 1024),
+                'category' => match (\Velk\Models\Media::categoryOf($mime)) {
+                    'image' => __raw('media.category_image'),
+                    'video' => __raw('media.category_video'),
+                    'audio' => __raw('media.category_audio'),
+                    'archive' => __raw('media.category_archive'),
+                    default => __raw('media.category_document'),
+                },
+            ]));
         }
 
         $originalName = (string) ($uploaded['name'] ?? 'arquivo');
@@ -116,7 +108,7 @@ final class MediaService
 
         try {
             if (!(is_uploaded_file($tmp) ? move_uploaded_file($tmp, $destPath) : copy($tmp, $destPath))) {
-                throw new \RuntimeException('Não foi possível salvar o arquivo.');
+                throw new \RuntimeException(__raw('media.error_save'));
             }
 
             // Sanitize SVG before any reference reaches the DB.
@@ -129,9 +121,7 @@ final class MediaService
             // can't be parsed (broken XML, malicious payload disguised as
             // SVG), the upload is rejected entirely.
             if ($mime === 'image/svg+xml' && !$this->sanitizeSvg($destPath)) {
-                throw new \RuntimeException(
-                    'SVG inválido ou contém conteúdo não permitido (script, eventos, URIs javascript:).'
-                );
+                throw new \RuntimeException(__raw('media.error_svg'));
             }
 
             $width = null;
@@ -467,7 +457,7 @@ final class MediaService
             }
             clearstatcache(true, $path);
             if (!file_exists($path)) {
-                throw new \RuntimeException('Não foi possível salvar o arquivo.');
+                throw new \RuntimeException(__raw('media.error_save'));
             }
         }
     }
@@ -640,13 +630,13 @@ final class MediaService
     private static function uploadErrorMessage(int $code): string
     {
         return match ($code) {
-            UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE => 'Arquivo excede o tamanho máximo permitido.',
-            UPLOAD_ERR_PARTIAL => 'Upload incompleto.',
-            UPLOAD_ERR_NO_FILE => 'Nenhum arquivo enviado.',
-            UPLOAD_ERR_NO_TMP_DIR => 'Diretório temporário não encontrado no servidor.',
-            UPLOAD_ERR_CANT_WRITE => 'Não foi possível salvar o arquivo.',
-            UPLOAD_ERR_EXTENSION => 'Upload bloqueado por extensão PHP.',
-            default => 'Erro desconhecido no upload.',
+            UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE => __raw('media.error_size'),
+            UPLOAD_ERR_PARTIAL => __raw('media.error_partial'),
+            UPLOAD_ERR_NO_FILE => __raw('media.error_no_file'),
+            UPLOAD_ERR_NO_TMP_DIR => __raw('media.error_no_tmp'),
+            UPLOAD_ERR_CANT_WRITE => __raw('media.error_save'),
+            UPLOAD_ERR_EXTENSION => __raw('media.error_extension'),
+            default => __raw('media.error_unknown'),
         };
     }
 }

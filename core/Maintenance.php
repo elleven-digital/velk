@@ -12,14 +12,40 @@ namespace Velk;
  */
 final class Maintenance
 {
+    private const TEXTS = [
+        'en' => [
+            'updating' => ['Updating…', 'We are finishing an update to this site. Reload in a moment.'],
+            'unavailable' => ['Site temporarily unavailable', 'Please try again in a moment.'],
+            'failed' => ['Update failed', 'The update could not be completed. Please try again in a moment.'],
+        ],
+        'pt' => [
+            'updating' => ['Atualizando…', 'Estamos finalizando uma atualização do site. Recarregue em instantes.'],
+            'unavailable' => ['Site temporariamente indisponível', 'Tente novamente em instantes.'],
+            'failed' => ['Atualização falhou', 'Não foi possível concluir a atualização. Tente novamente em instantes.'],
+        ],
+        'es' => [
+            'updating' => ['Actualizando…', 'Estamos terminando una actualización del sitio. Recarga en unos instantes.'],
+            'unavailable' => ['Sitio temporalmente no disponible', 'Inténtalo de nuevo en unos instantes.'],
+            'failed' => ['La actualización falló', 'No se pudo completar la actualización. Inténtalo de nuevo en unos instantes.'],
+        ],
+    ];
+
+    /**
+     * O primeiro idioma do navegador que temos (en, pt, es); sem nenhum,
+     * inglês. Aqui e na página de instalação não há banco nem configuração
+     * para perguntar.
+     */
+    public static function language(): string
+    {
+        preg_match('/(?:^|,)\s*(en|pt|es)\b/i', (string) ($_SERVER['HTTP_ACCEPT_LANGUAGE'] ?? ''), $m);
+        return strtolower($m[1] ?? 'en');
+    }
+
     public static function render(string $mode, string $detail = ''): string
     {
         $updating = $mode === 'updating';
-        [$title, $body] = match ($mode) {
-            'updating' => ['Atualizando…', 'Estamos finalizando uma atualização do site. Recarregue em instantes.'],
-            'unavailable' => ['Site temporariamente indisponível', 'Tente novamente em instantes.'],
-            default => ['Atualização falhou', 'Não foi possível concluir a atualização. Tente novamente em instantes.'],
-        };
+        $lang = self::language();
+        [$title, $body] = self::TEXTS[$lang][$mode] ?? self::TEXTS[$lang]['failed'];
         $refresh = $updating ? '<meta http-equiv="refresh" content="3">' : '';
 
         $t = htmlspecialchars($title, ENT_QUOTES, 'UTF-8');
@@ -28,7 +54,7 @@ final class Maintenance
 
         return <<<HTML
 <!DOCTYPE html>
-<html lang="pt-BR">
+<html lang="{$lang}">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">

@@ -134,7 +134,9 @@ final class MediaController extends Controller
         try {
             $media = (new MediaService())->upload($file);
             return Response::json($media->toArray());
-        } catch (\Throwable $e) {
+        } catch (\PDOException $e) {
+            throw $e; // falha de banco: vai para o log, não para a tela
+        } catch (\RuntimeException $e) {
             return Response::json(['error' => $e->getMessage()], 422);
         }
     }

@@ -19,6 +19,7 @@ require_once dirname(__DIR__, 2) . '/core/helpers.php';
 function mat_boot(): void
 {
     $app = sib_boot();
+    $app->adminI18n = new \Velk\Admin\I18n(dirname(__DIR__, 2) . '/core/Admin/lang', 'pt', 'en');
     $app->db->query(
         'CREATE TABLE media (
             id INTEGER PRIMARY KEY, filename TEXT, original_name TEXT, mime TEXT, size INTEGER,

@@ -198,7 +198,7 @@ test('banco lotado: tenta de novo e mostra "indisponível", nunca a instalação
         $r = uwd_page_with_error($port, $mysql, 1040, 'Too many connections');
         check(str_contains($r['response'], ' 503 '), 'status 503');
         check(str_contains($r['response'], 'Retry-After: 10'), 'Retry-After');
-        check(str_contains($r['response'], 'Site temporariamente indisponível'), 'página');
+        check(str_contains($r['response'], 'Site temporarily unavailable'), 'página');
         check(!str_contains($r['response'], 'Too many'), 'o erro não vai para o visitante');
         check_same(4, $r['connections'], 'conexões');
     });
@@ -213,7 +213,7 @@ test('erro de senha: instalação no site novo, "indisponível" no já instalado
         mkdir($root . '/storage/cache');
         touch($root . '/storage/cache/installed');
         $r = uwd_page_with_error($port, $mysql, 1045, 'Access denied');
-        check(str_contains($r['response'], 'Site temporariamente indisponível'), 'site instalado');
+        check(str_contains($r['response'], 'Site temporarily unavailable'), 'site instalado');
         check_same(1, $r['connections'], 'conexões no site instalado');
     });
 });
@@ -229,6 +229,6 @@ test('banco lotado com a API ligada: /api/ responde JSON com Retry-After, o site
         check(!str_contains($r['response'], 'Too many'), 'o erro não vai para o cliente da API');
 
         $r = uwd_page_with_error($port, $mysql, 1040, 'Too many connections');
-        check(str_contains($r['response'], 'Site temporariamente indisponível'), 'página');
+        check(str_contains($r['response'], 'Site temporarily unavailable'), 'página');
     });
 });

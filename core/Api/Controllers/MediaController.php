@@ -119,8 +119,8 @@ final class MediaController
         $service = new MediaService();
         try {
             $media = $service->upload($file);
-        } catch (MediaTooLargeException) {
-            throw ApiError::tooLarge();
+        } catch (MediaTooLargeException $e) {
+            throw ApiError::tooLarge($e->getMessage());
         } catch (\PDOException $e) {
             throw $e; // falha de banco: 500 genérico, sem vazar a consulta
         } catch (\RuntimeException $e) {

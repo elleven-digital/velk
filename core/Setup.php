@@ -6,12 +6,72 @@ namespace Velk;
 
 final class Setup
 {
+    /** Os textos da página, no idioma do navegador de quem instala. */
+    private const TEXTS = [
+        'en' => [
+            'title' => 'Setup required',
+            'intro' => 'Velk is installed on this server but has not been set up yet.',
+            'row_theme' => 'Theme installed (theme/site.json)',
+            'row_database' => 'Database reachable',
+            'row_tables' => 'Tables created (migrations)',
+            'row_users' => 'First user',
+            'theme_title' => 'No theme yet',
+            'theme_what' => 'The Velk core does not include a theme: each project has its own. A theme is a folder with <code>templates/</code>, <code>partials/</code>, <code>style.css</code> and <code>site.json</code> (the site’s schema).',
+            'theme_how' => 'To start, put a theme in <code>theme/</code>:',
+            'theme_repo' => 'https://github.com/your-org/your-theme.git',
+            'theme_hint' => 'Then reload. Velk reads <code>theme/site.json</code> to find the site’s pages, item types, taxonomies and fields.',
+            'option_cli' => 'Option 1 — from the command line',
+            'option_env' => 'Option 2 — through .env',
+            'env_how' => 'Add these variables to <code>.env</code> and reload:',
+            'env_values' => ['you@example.com', 'a-strong-password', 'Your Name'],
+            'env_hint' => 'The installation runs by itself on the next visit. These values are only used until the first user exists; after that you can remove them from <code>.env</code>.',
+        ],
+        'pt' => [
+            'title' => 'Falta configurar',
+            'intro' => 'O Velk está instalado, mas ainda não foi configurado neste servidor.',
+            'row_theme' => 'Tema instalado (theme/site.json)',
+            'row_database' => 'Banco de dados acessível',
+            'row_tables' => 'Tabelas criadas (migrations)',
+            'row_users' => 'Usuário inicial',
+            'theme_title' => 'Falta instalar um tema',
+            'theme_what' => 'O Velk core não inclui tema. Cada projeto tem o seu próprio — um tema é uma pasta com <code>templates/</code>, <code>partials/</code>, <code>style.css</code> e <code>site.json</code> (o schema do site).',
+            'theme_how' => 'Para começar, coloque um tema em <code>theme/</code>:',
+            'theme_repo' => 'https://github.com/seu-org/seu-tema.git',
+            'theme_hint' => 'Depois que o tema estiver presente, recarregue. O Velk lê <code>theme/site.json</code> para descobrir as páginas, tipos de itens, taxonomias e campos do site.',
+            'option_cli' => 'Opção 1 — via CLI',
+            'option_env' => 'Opção 2 — pelo .env',
+            'env_how' => 'Adicione estas variáveis ao <code>.env</code> e recarregue:',
+            'env_values' => ['voce@exemplo.com', 'sua-senha-segura', 'Seu Nome'],
+            'env_hint' => 'A instalação roda automaticamente no próximo acesso. As credenciais ficam ativas só até existir o primeiro usuário — depois disso, podem ser removidas do <code>.env</code>.',
+        ],
+        'es' => [
+            'title' => 'Falta configurar',
+            'intro' => 'Velk está instalado en este servidor, pero aún no se ha configurado.',
+            'row_theme' => 'Tema instalado (theme/site.json)',
+            'row_database' => 'Base de datos accesible',
+            'row_tables' => 'Tablas creadas (migrations)',
+            'row_users' => 'Usuario inicial',
+            'theme_title' => 'Falta instalar un tema',
+            'theme_what' => 'El core de Velk no incluye tema: cada proyecto tiene el suyo. Un tema es una carpeta con <code>templates/</code>, <code>partials/</code>, <code>style.css</code> y <code>site.json</code> (el schema del sitio).',
+            'theme_how' => 'Para empezar, coloca un tema en <code>theme/</code>:',
+            'theme_repo' => 'https://github.com/tu-org/tu-tema.git',
+            'theme_hint' => 'Después, recarga. Velk lee <code>theme/site.json</code> para saber qué páginas, tipos de ítems, taxonomías y campos tiene el sitio.',
+            'option_cli' => 'Opción 1 — por línea de comandos',
+            'option_env' => 'Opción 2 — por el .env',
+            'env_how' => 'Añade estas variables al <code>.env</code> y recarga:',
+            'env_values' => ['tu@ejemplo.com', 'una-contraseña-segura', 'Tu Nombre'],
+            'env_hint' => 'La instalación se ejecuta sola en la próxima visita. Estos valores solo se usan hasta que exista el primer usuario; después puedes quitarlos del <code>.env</code>.',
+        ],
+    ];
+
     /**
      * Render a setup-required HTML page describing what's missing and how to fix it.
      */
     public static function renderRequired(SetupException $e): string
     {
         $state = $e->state;
+        $lang = Maintenance::language();
+        $t = self::TEXTS[$lang];
         $cssPath = '/' . trim(($_SERVER['SCRIPT_NAME'] ?? ''), '/');
         // Best-effort guess at base path so the page can load without DB
         $base = '';
@@ -37,11 +97,11 @@ final class Setup
 
         $html = <<<HTML
 <!DOCTYPE html>
-<html lang="pt-BR">
+<html lang="{$lang}">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Setup required — Velk</title>
+<title>{$t['title']} — Velk</title>
 <style>
   *, *::before, *::after { box-sizing: border-box; }
   body { margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; background: #fff; color: #0a0a0a; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; }
@@ -64,9 +124,9 @@ final class Setup
 </head>
 <body>
 <main class="panel">
-  <span class="mark">E</span>
-  <h1>Setup required</h1>
-  <p>Velk está instalado mas ainda não foi configurado neste servidor.</p>
+  <span class="mark">V</span>
+  <h1>{$t['title']}</h1>
+  <p>{$t['intro']}</p>
 
   {ERROR}
 
@@ -81,10 +141,10 @@ final class Setup
 HTML;
 
         $rows = '';
-        $rows .= $row('Tema instalado (theme/site.json)', $state['theme'] ?? null);
-        $rows .= $row('Banco de dados acessível', $state['database'] ?? null);
-        $rows .= $row('Tabelas criadas (migrations)', $state['tables'] ?? null);
-        $rows .= $row('Usuário inicial', $state['users'] ?? null);
+        $rows .= $row($t['row_theme'], $state['theme'] ?? null);
+        $rows .= $row($t['row_database'], $state['database'] ?? null);
+        $rows .= $row($t['row_tables'], $state['tables'] ?? null);
+        $rows .= $row($t['row_users'], $state['users'] ?? null);
 
         $errorBlock = $message !== '' && !str_contains($message, 'Setup required')
             ? '<div class="error">' . $message . '</div>'
@@ -98,37 +158,40 @@ HTML;
             '{ROWS}' => $rows,
             '{ERROR}' => $errorBlock,
             '{INSTRUCTIONS}' => $themeMissing
-                ? self::themeInstructions()
-                : self::installInstructions(),
+                ? self::themeInstructions($t)
+                : self::installInstructions($t),
         ]);
     }
 
-    private static function themeInstructions(): string
+    /** @param array<string,mixed> $t */
+    private static function themeInstructions(array $t): string
     {
-        return <<<'HTML'
-<h2>Falta instalar um tema</h2>
-<p style="font-size:13px">O Velk core não inclui tema. Cada projeto tem o seu próprio — um tema é uma pasta com <code>templates/</code>, <code>partials/</code>, <code>style.css</code> e <code>site.json</code> (o schema do site).</p>
+        return <<<HTML
+<h2>{$t['theme_title']}</h2>
+<p style="font-size:13px">{$t['theme_what']}</p>
 
-<p style="font-size:13px;margin-top:16px">Para começar, coloque um tema em <code>theme/</code>:</p>
+<p style="font-size:13px;margin-top:16px">{$t['theme_how']}</p>
 
-<pre>git clone https://github.com/seu-org/seu-tema.git theme</pre>
+<pre>git clone {$t['theme_repo']} theme</pre>
 
-<p class="hint">Depois que o tema estiver presente, recarregue. O Velk lê <code>theme/site.json</code> para descobrir as páginas, tipos de itens, taxonomias e campos do site.</p>
+<p class="hint">{$t['theme_hint']}</p>
 HTML;
     }
 
-    private static function installInstructions(): string
+    /** @param array<string,mixed> $t */
+    private static function installInstructions(array $t): string
     {
-        return <<<'HTML'
-<h2>Opção 1 — via CLI</h2>
+        [$email, $password, $name] = $t['env_values'];
+        return <<<HTML
+<h2>{$t['option_cli']}</h2>
 <pre>./bin/velk install</pre>
 
-<h2>Opção 2 — pelo .env</h2>
-<p style="font-size:13px">Adicione estas variáveis ao <code>.env</code> e recarregue:</p>
-<pre>INITIAL_USER_EMAIL=voce@exemplo.com
-INITIAL_USER_PASSWORD=sua-senha-segura
-INITIAL_USER_NAME="Seu Nome"</pre>
-<p class="hint">A instalação roda automaticamente no próximo acesso. As credenciais ficam ativas só até existir o primeiro usuário — depois disso, podem ser removidas do <code>.env</code>.</p>
+<h2>{$t['option_env']}</h2>
+<p style="font-size:13px">{$t['env_how']}</p>
+<pre>INITIAL_USER_EMAIL={$email}
+INITIAL_USER_PASSWORD={$password}
+INITIAL_USER_NAME="{$name}"</pre>
+<p class="hint">{$t['env_hint']}</p>
 HTML;
     }
 }
