@@ -3,13 +3,15 @@
 All notable changes to Velk are documented in this file. Format loosely
 follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
-## Unreleased
+## v3.12.0 - 2026-12-30
 
 > **One database migration** (new table `api_tokens`; applied on the first web
 > request, or by `./bin/velk migrate`). The REST API is **off by default**: a
-> site that doesn't turn it on gets no new routes and no new menu — but read
-> **Changed** (a few panel validations are stricter) and **Upgrade notes**
-> (a line for the live `.htaccess`).
+> site that doesn't turn it on gets no new routes and no new menu. **Images no
+> longer use a database connection**, which the upgrade alone fixes on sites
+> already running. Read **Changed** (a few panel validations are stricter, and
+> `theme/functions.php` no longer runs for `/uploads/...`) and **Upgrade
+> notes** (the live `.htaccess`, and sites with GIFs).
 
 ### Added
 
@@ -23,8 +25,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   `TermService` and `OptionService`, which the panel controllers now use too).
   - **Tokens** (`velk_` + 40 characters, only the hash stored, shown once)
     are managed by admins in **API tokens** (**Tokens da API** in pt) in the
-    panel sidebar — name, description (up to 2,000 characters), validity (never, 30/90 days, 1 year or a date), and
-    permissions per area (`items:{type}`, `pages`, `media`, `terms:{taxonomy}`,
+    panel sidebar — name, description (up to 2,000 characters), validity
+    (never, 30/90 days, 1 year or a date), and permissions per area (`items:{type}`, `pages`, `media`, `terms:{taxonomy}`,
     `options:{group}`, `forms:{id}`) and action (`read`, `write`, `delete`).
     Areas are explicit: a type added later isn't in old tokens. Deleting a
     token revokes it at once.
@@ -54,6 +56,14 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Changed
 
+- **`theme/functions.php` no longer runs for `/uploads/...`.** The engine
+  answers those before the database, the session and the theme. A theme that
+  used it to guard or change those files needs another way.
+- **New installs serve uploads without PHP.** `.htaccess.example` and
+  `nginx.conf.example` deliver images, PDF and video straight from
+  `storage/uploads/`; the rest of `storage/` stays blocked. SVG goes out with
+  `Content-Security-Policy: sandbox`, or through the engine when the server
+  has no `mod_headers`. GIF, video and PDF joined the 30-day cache.
 - **A term from another taxonomy on an item is now a validation error** in
   the panel too. Before, a tampered post could write it silently.
 - **With the API on, the panel refuses the slug `api` for a top-level custom
@@ -77,6 +87,32 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Fixed
 
+- **Uploads no longer open a database connection.** Every request to
+  `/uploads/...` ran the whole boot, so each image cost one new MySQL
+  connection. Shared hosts cap new connections per second (Hostinger: 20 for
+  the whole plan, `SQLSTATE[HY000] [2002] Operation not permitted`), and a
+  single visit to a page with 50 images went past it: broken images and 503s.
+  The engine now answers `/uploads/...` before connecting, so the upgrade
+  alone fixes sites already running. Path check, `Range` and the SVG
+  `sandbox` policy are the same.
+- **A connection refused for excess is tried again** up to three times, with
+  a short random wait (2 seconds at most in total), instead of failing on
+  the first refusal. Wrong password, host or database still fail at once.
+- **Visitors of a running site no longer see "Setup required".** When the
+  database can't be reached they get a plain "Site temporariamente
+  indisponível" (503 with `Retry-After`); the error goes to the PHP log, and
+  to the page with `APP_DEBUG=true`. The setup screen is for sites not
+  installed yet. The engine tells them apart by `storage/cache/installed`,
+  written on the first page served after the upgrade. With the REST API on,
+  `/api/...` answers the same 503 in JSON, with the same `Retry-After`.
+- **The setup screen no longer opens a second connection** to find out what
+  is missing.
+- **`nginx.conf.example` served no uploaded image.** The static-assets block
+  caught `/uploads/*.png` (and the other image types) and looked for it
+  outside `storage/`: 404.
+- **A `.php` inside `storage/uploads/` had its source served** at
+  `/uploads/...`. The media library never stores one, but a file left there by
+  other means is now a 404.
 - **Variants of transparent GIFs keep their transparency on Debian/Ubuntu.**
   With the distro's `php-gd` (libgd built with libimagequant), a transparent
   background came out as a solid color.
@@ -101,6 +137,14 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
   `.htaccess.example` already has it. Where the header still doesn't reach
   PHP, send the token in `X-Velk-Token`.
+- **To serve images without PHP on a running site** (optional: the upgrade
+  alone already stops the extra connections), change the live `.htaccess`,
+  which the upgrade never touches. Copy from the new `.htaccess.example` the
+  whole "Uploads, straight from disk" block (it must stay **above** "Block
+  direct access to internal directories"), the `mod_mime` block, the new
+  `ExpiresByType` lines and, **together with the SVG rule**, the
+  `VELK_THEME_FILE` / `FilesMatch` lines inside the last `mod_headers` block.
+  On nginx, copy the three `/uploads/` locations.
 - **`/api` is reserved while `api.enabled` is true:** a page, item type,
   taxonomy or member/store route there must move before turning the API on
   (`schema:validate` lists them).
