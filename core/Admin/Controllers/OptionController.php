@@ -51,10 +51,8 @@ final class OptionController extends Controller
                     // render time, or a trimmed/tampered form) must keep
                     // its existing stored translation, not get wiped.
                     if (!array_key_exists($lang->code, $postedTranslations)) continue;
-                    $f = FieldRenderer::collect($fieldDefs, (array) $postedTranslations[$lang->code]);
-                    // Type-aware: only writes real overrides — empty boolean/image
-                    // fields don't pollute the fallback (see translationOverrides).
-                    $f = FieldRenderer::translationOverrides($fieldDefs, $f, $newValues);
+                    // Only writes real overrides.
+                    $f = FieldRenderer::collectTranslation($fieldDefs, $postedTranslations[$lang->code], $newValues);
                     $updates[$lang->code] = $f !== [] ? $f : null;
                 }
             }

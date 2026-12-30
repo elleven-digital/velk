@@ -887,6 +887,8 @@ return [
     'fields.gallery_empty'           => 'Nenhuma imagem ainda. Clique em "Adicionar imagens" para começar.',
     'fields.gallery_add'             => 'Adicionar imagens',
     'fields.boolean_yes'             => 'Sim',
+    'fields.boolean_no'              => 'Não',
+    'fields.same_as_default_language' => 'Igual ao idioma padrão',
     'fields.link_open_new_tab'       => 'Abrir em nova aba',
     'fields.link_url_label'          => 'URL',
     'fields.link_title_label'        => 'Título (opcional)',

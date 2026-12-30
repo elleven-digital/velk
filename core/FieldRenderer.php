@@ -139,6 +139,10 @@ final class FieldRenderer
         // os quatro chamadores (item, page, term, option) lembrassem — e o
         // quinto, no futuro, esqueceria.
         $ehTraducao = str_starts_with($namePrefix, 'fields_translations[');
+        // Só o topo da aba herda campo a campo do idioma padrão. Uma lista
+        // traduzida substitui a lista inteira, então a linha de um repetidor
+        // (`fields_translations[en][cards][0]`) vale pelo que está nela.
+        $herda = preg_match('/^fields_translations\[[^\]]+\]$/', $namePrefix) === 1;
 
         $html = '';
         foreach ($fieldDefs as $field) {
@@ -146,6 +150,9 @@ final class FieldRenderer
 
             if ($ehTraducao) {
                 $field['required'] = false;
+            }
+            if ($herda) {
+                $field['__inherits'] = true;
             }
 
             // Visibilidade condicional, decidida no SERVIDOR. O JS depois só
@@ -374,6 +381,30 @@ final class FieldRenderer
             $result[$name] = $value;
         }
         return $result;
+    }
+
+    /**
+     * O que a aba de um idioma enviou, reduzido às traduções de fato: é o que
+     * se grava em `fields_translations[<idioma>]`.
+     *
+     * Num sim/não, `collect()` só sabe dizer true ou false — e "igual ao
+     * idioma padrão" chega vazio. Sem olhar o envio cru, ele viraria "não".
+     *
+     * @param array<int,mixed>    $fieldDefs
+     * @param mixed               $posted  o `fields_translations[<idioma>]` do POST
+     * @param array<string,mixed> $default saída de collect() para o idioma padrão
+     * @return array<string,mixed>
+     */
+    public static function collectTranslation(array $fieldDefs, mixed $posted, array $default): array
+    {
+        $posted = is_array($posted) ? $posted : [];
+        $values = self::collect($fieldDefs, $posted);
+        foreach (self::leafFieldTypes($fieldDefs) as $name => $type) {
+            if ($type === 'boolean' && ($posted[$name] ?? '') === '') {
+                unset($values[$name]);
+            }
+        }
+        return self::translationOverrides($fieldDefs, $values, $default);
     }
 
     /**
@@ -1219,12 +1250,30 @@ final class FieldRenderer
     private static function renderSelect(string $name, string $id, mixed $value, array $field): string
     {
         $options = (array) ($field['options'] ?? []);
+        $current = is_scalar($value) ? (string) $value : '';
+
+        // Na aba de tradução a primeira opção é não traduzir. Sem ela o
+        // navegador escolhe a primeira da lista, e o Salvar a grava como se
+        // fosse uma tradução.
+        if (!empty($field['__inherits'])) {
+            unset($options['']);
+            $empty = __('fields.same_as_default_language');
+        } else {
+            $empty = !empty($field['placeholder']) ? (string) $field['placeholder'] : null;
+        }
+
         $html = '<select class="input input--select" name="' . e($name) . '" id="' . e($id) . '">';
-        if (!empty($field['placeholder'])) {
-            $html .= '<option value="">' . e((string) $field['placeholder']) . '</option>';
+        if ($empty !== null) {
+            $html .= '<option value="">' . e($empty) . '</option>';
+        }
+        // O valor gravado saiu da lista do site.json (ou veio da CLI): fica à
+        // vista. Sem ele o navegador mostraria a primeira opção, e salvar a
+        // tela trocaria o conteúdo sem ninguém ter mexido no campo.
+        if ($current !== '' && !array_key_exists($current, $options)) {
+            $html .= '<option value="' . e($current) . '" selected>' . e($current) . '</option>';
         }
         foreach ($options as $optValue => $optLabel) {
-            $selected = ((string) $value === (string) $optValue) ? ' selected' : '';
+            $selected = ($current === (string) $optValue) ? ' selected' : '';
             $html .= '<option value="' . e((string) $optValue) . '"' . $selected . '>' . e((string) $optLabel) . '</option>';
         }
         $html .= '</select>';
@@ -1233,6 +1282,9 @@ final class FieldRenderer
 
     private static function renderBoolean(string $name, string $id, mixed $value, array $field): string
     {
+        if (!empty($field['__inherits'])) {
+            return self::renderInheritableBoolean($name, $id, $value, $field);
+        }
         $checked = !empty($value) ? ' checked' : '';
         return sprintf(
             '<label class="boolean-field"><input type="checkbox" name="%s" id="%s" value="1"%s> <span>%s</span></label>',
@@ -1241,6 +1293,29 @@ final class FieldRenderer
             $checked,
             e((string) ($field['inline_label'] ?? __('fields.boolean_yes')))
         );
+    }
+
+    /**
+     * O sim/não da aba de tradução. Uma caixa só tem marcada e desmarcada, e
+     * aqui são três respostas: igual ao idioma padrão, sim e não.
+     */
+    private static function renderInheritableBoolean(string $name, string $id, mixed $value, array $field): string
+    {
+        $current = $value === null ? '' : (!empty($value) ? '1' : '0');
+        $html = '<select class="input input--select" name="' . e($name) . '" id="' . e($id) . '">';
+        foreach ([
+            '' => __('fields.same_as_default_language'),
+            '1' => __('fields.boolean_yes'),
+            '0' => __('fields.boolean_no'),
+        ] as $optValue => $optLabel) {
+            $selected = $current !== '' && $current === (string) $optValue ? ' selected' : '';
+            $html .= '<option value="' . e((string) $optValue) . '"' . $selected . '>' . e($optLabel) . '</option>';
+        }
+        $html .= '</select>';
+        if (isset($field['inline_label'])) {
+            $html .= '<p class="field__help">' . e((string) $field['inline_label']) . '</p>';
+        }
+        return $html;
     }
 
     /**

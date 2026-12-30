@@ -1084,7 +1084,21 @@ final class Config
         return (string) $this->get("paths.{$key}");
     }
 
+    /**
+     * Expande os `{"group": "x"}` (grupos reutilizáveis de `field_groups`) no
+     * lugar em que aparecem, em qualquer nível: na lista, num grupo ou aba,
+     * num repetidor, num layout de flexível e dentro de outro grupo.
+     *
+     * Precisa descer em TODOS: o painel desenha e grava só os campos que estão
+     * aqui, então um nível esquecido some da tela e, no Salvar, do banco.
+     */
     public function resolveFields(array $fields): array
+    {
+        return $this->expandGroups($fields, []);
+    }
+
+    /** @param array<string, true> $open grupos em expansão: um que se inclui de novo é ignorado */
+    private function expandGroups(array $fields, array $open): array
     {
         $resolved = [];
         foreach ($fields as $field) {
@@ -1092,31 +1106,114 @@ final class Config
             // inline from field_groups. (Distinct from {"type": "group"},
             // the visual container handled below.)
             if (isset($field['group']) && !isset($field['type'])) {
-                $group = $this->fieldGroup($field['group']);
-                if ($group !== null && isset($group['fields'])) {
-                    foreach ($group['fields'] as $subField) {
-                        $resolved[] = $subField;
-                    }
+                $name = (string) $field['group'];
+                $group = isset($open[$name]) ? null : $this->fieldGroup($name);
+                if (is_array($group['fields'] ?? null)) {
+                    array_push($resolved, ...$this->expandGroups($group['fields'], $open + [$name => true]));
                 }
                 continue;
             }
 
-            // Organizational containers can hold include references in
-            // their children — recurse so `{"group": "hero"}` works
-            // inside a tab or group exactly like at the top level.
-            $type = (string) ($field['type'] ?? '');
-            if ($type === 'group' && is_array($field['fields'] ?? null)) {
-                $field['fields'] = $this->resolveFields($field['fields']);
-            } elseif ($type === 'tabs' && is_array($field['tabs'] ?? null)) {
-                foreach ($field['tabs'] as $i => $tab) {
-                    if (is_array($tab) && is_array($tab['fields'] ?? null)) {
-                        $field['tabs'][$i]['fields'] = $this->resolveFields($tab['fields']);
-                    }
+            $resolved[] = is_array($field)
+                ? self::mapNestedFields($field, fn(array $nested): array => $this->expandGroups($nested, $open))
+                : $field;
+        }
+        return array_values($resolved);
+    }
+
+    /**
+     * Aplica `$fn` a cada lista de campos que um campo carrega: `fields` de
+     * grupo e repetidor, `tabs[].fields` e `layouts[].fields`.
+     *
+     * @param callable(array): array $fn
+     */
+    private static function mapNestedFields(array $field, callable $fn): array
+    {
+        if (is_array($field['fields'] ?? null)) {
+            $field['fields'] = $fn($field['fields']);
+        }
+        foreach (['tabs', 'layouts'] as $key) {
+            foreach (is_array($field[$key] ?? null) ? $field[$key] : [] as $i => $part) {
+                if (is_array($part) && is_array($part['fields'] ?? null)) {
+                    $field[$key][$i]['fields'] = $fn($part['fields']);
                 }
             }
-
-            $resolved[] = $field;
         }
-        return $resolved;
+        return $field;
+    }
+
+    /**
+     * Os `{"group": "x"}` de uma lista (em qualquer nível, inclusive dentro
+     * dos grupos que ela usa) que apontam para um grupo não declarado. O
+     * resolveFields() descarta esses sem avisar; quem avisa é o schema:validate.
+     *
+     * @return list<string> nomes, sem repetir, na ordem em que aparecem
+     */
+    public function brokenGroupRefs(array $fields): array
+    {
+        $broken = [];
+        $visited = [];
+        $walk = function (array $list) use (&$walk, &$broken, &$visited): array {
+            foreach ($list as $field) {
+                if (isset($field['group']) && !isset($field['type'])) {
+                    $name = (string) $field['group'];
+                    $group = $this->fieldGroup($name);
+                    if ($group === null) {
+                        $broken[$name] = $name;
+                    } elseif (!isset($visited[$name])) {
+                        $visited[$name] = true;
+                        $walk((array) ($group['fields'] ?? []));
+                    }
+                } elseif (is_array($field)) {
+                    self::mapNestedFields($field, $walk);
+                }
+            }
+            return $list;
+        };
+        $walk($fields);
+        return array_values($broken);
+    }
+
+    /**
+     * Grupos reutilizáveis que incluem a si mesmos, direto ou por outro grupo.
+     *
+     * @return list<string>
+     */
+    public function selfIncludingGroups(): array
+    {
+        $includes = [];
+        foreach ((array) ($this->site['field_groups'] ?? []) as $name => $group) {
+            $found = [];
+            $walk = static function (array $list) use (&$walk, &$found): array {
+                foreach ($list as $field) {
+                    if (isset($field['group']) && !isset($field['type'])) {
+                        $found[] = (string) $field['group'];
+                    } elseif (is_array($field)) {
+                        self::mapNestedFields($field, $walk);
+                    }
+                }
+                return $list;
+            };
+            $walk((array) (is_array($group) ? ($group['fields'] ?? []) : []));
+            $includes[(string) $name] = $found;
+        }
+
+        $out = [];
+        foreach (array_keys($includes) as $name) {
+            $queue = $includes[$name];
+            $seen = [];
+            while ($queue !== []) {
+                $next = array_shift($queue);
+                if ($next === (string) $name) {
+                    $out[] = (string) $name;
+                    break;
+                }
+                if (!isset($seen[$next])) {
+                    $seen[$next] = true;
+                    array_push($queue, ...($includes[$next] ?? []));
+                }
+            }
+        }
+        return $out;
     }
 }

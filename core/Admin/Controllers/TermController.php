@@ -151,11 +151,8 @@ final class TermController extends Controller
                     }
 
                     if (array_key_exists($lang->code, $postedFields)) {
-                        $f = FieldRenderer::collect($fieldDefs, (array) $postedFields[$lang->code]);
-                        // Type-aware: only writes what the translator actually
-                        // changed — empty booleans/images no longer pollute the
-                        // fallback (see FieldRenderer::translationOverrides).
-                        $f = FieldRenderer::translationOverrides($fieldDefs, $f, $fieldValues);
+                        // Only writes what the translator actually changed.
+                        $f = FieldRenderer::collectTranslation($fieldDefs, $postedFields[$lang->code], $fieldValues);
                         $fieldsUpdates[$lang->code] = $f !== [] ? $f : null;
                     }
                 }

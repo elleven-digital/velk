@@ -252,11 +252,8 @@ final class PageController extends Controller
             }
 
             if (array_key_exists($lang->code, $postedFields)) {
-                $f = FieldRenderer::collect($fieldDefs, (array) $postedFields[$lang->code]);
-                // Type-aware: only writes what was actually translated —
-                // empty booleans/images no longer pollute the fallback (see
-                // translationOverrides).
-                $f = FieldRenderer::translationOverrides($fieldDefs, $f, $defaultValues);
+                // Only writes what was actually translated.
+                $f = FieldRenderer::collectTranslation($fieldDefs, $postedFields[$lang->code], $defaultValues);
                 $fieldsUpdates[$lang->code] = $f !== [] ? $f : null;
             }
         }

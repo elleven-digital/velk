@@ -225,12 +225,8 @@ final class ItemController extends Controller
                     }
 
                     if (array_key_exists($lang->code, $postedFields)) {
-                        $f = FieldRenderer::collect($allDefs, (array) $postedFields[$lang->code]);
                         // Keep only the fields the translator actually overrode.
-                        // Type-aware (see FieldRenderer::translationOverrides): an
-                        // unchecked boolean or an empty image ("0") no longer
-                        // freezes into every language and shadows the default.
-                        $f = FieldRenderer::translationOverrides($allDefs, $f, $values);
+                        $f = FieldRenderer::collectTranslation($allDefs, $postedFields[$lang->code], $values);
                         $fieldsUpdates[$lang->code] = $f !== [] ? $f : null;
                     }
                 }

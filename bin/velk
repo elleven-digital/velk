@@ -923,11 +923,15 @@ $commands = [
             }
         }
         foreach (($site['taxonomies'] ?? []) as $tax => $def) {
+            if (is_array($def['fields'] ?? null)) $fieldLists["Taxonomy \"{$tax}\""] = $resolve($def['fields']);
             foreach ((array) ($def['templates'] ?? []) as $tk => $tentry) {
                 if (is_array($tentry) && is_array($tentry['fields'] ?? null)) {
                     $fieldLists["Taxonomy \"{$tax}\" template \"{$tk}\""] = $resolve($tentry['fields']);
                 }
             }
+        }
+        foreach ((array) ($site['page_templates'] ?? []) as $key => $def) {
+            if (is_array($def['fields'] ?? null)) $fieldLists["Page template \"{$key}\""] = $resolve($def['fields']);
         }
         foreach (($site['options'] ?? []) as $opt => $def) {
             if (is_array($def['fields'] ?? null)) $fieldLists["Options \"{$opt}\""] = $resolve($def['fields']);
@@ -965,31 +969,43 @@ $commands = [
 
         // Broken include references — resolveFields drops them silently,
         // so without this check a typo'd group name would just make its
-        // fields vanish from the admin with no signal.
-        $checkRefs = function (array $fields, string $where) use (&$issues, $app): void {
-            foreach ($fields as $f) {
-                if (is_array($f) && isset($f['group']) && !isset($f['type']) && !isset($f['name'])) {
-                    if ($app->config->fieldGroup((string) $f['group']) === null) {
-                        $issues[] = "{$where}: unknown field group reference \"{$f['group']}\" (not declared in field_groups).";
-                    }
-                }
+        // fields vanish from the admin with no signal. Goes down into
+        // repeaters, flexible layouts, groups/tabs and the groups themselves.
+        $checkRefs = function (mixed $fields, string $where) use (&$issues, $app): void {
+            foreach ($app->config->brokenGroupRefs(is_array($fields) ? $fields : []) as $name) {
+                $issues[] = "{$where}: unknown field group reference \"{$name}\" (not declared in field_groups).";
             }
         };
         foreach (($site['pages'] ?? []) as $key => $def) {
-            if (is_array($def['fields'] ?? null)) $checkRefs($def['fields'], "Page \"{$key}\"");
+            $checkRefs($def['fields'] ?? null, "Page \"{$key}\"");
         }
-        foreach (($site['item_types'] ?? []) as $type => $def) {
-            if (is_array($def['fields'] ?? null)) $checkRefs($def['fields'], "Item type \"{$type}\"");
+        foreach (['item_types' => 'Item type', 'taxonomies' => 'Taxonomy'] as $block => $label) {
+            foreach (($site[$block] ?? []) as $type => $def) {
+                $checkRefs($def['fields'] ?? null, "{$label} \"{$type}\"");
+                foreach ((array) ($def['templates'] ?? []) as $tk => $tentry) {
+                    $checkRefs($tentry['fields'] ?? null, "{$label} \"{$type}\" template \"{$tk}\"");
+                }
+            }
+        }
+        foreach ((array) ($site['page_templates'] ?? []) as $key => $def) {
+            $checkRefs($def['fields'] ?? null, "Page template \"{$key}\"");
         }
         foreach (($site['options'] ?? []) as $opt => $def) {
-            if (is_array($def['fields'] ?? null)) $checkRefs($def['fields'], "Options \"{$opt}\"");
+            $checkRefs($def['fields'] ?? null, "Options \"{$opt}\"");
         }
-        if ($memberGlobals !== []) $checkRefs($memberGlobals, 'Members fields');
+        $checkRefs($memberGlobals, 'Members fields');
         foreach ($memberTypes as $mt => $def) {
-            if (is_array($def['fields'] ?? null)) $checkRefs($def['fields'], "Member type \"{$mt}\"");
+            $checkRefs($def['fields'] ?? null, "Member type \"{$mt}\"");
         }
         foreach ($app->config->richtextBlocks() as $blockKey => $def) {
-            if (is_array($def['fields'] ?? null)) $checkRefs($def['fields'], "Block \"{$blockKey}\"");
+            $checkRefs($def['fields'] ?? null, "Block \"{$blockKey}\"");
+        }
+        // Um grupo que ninguém usa ainda não passou por nenhuma lista acima.
+        foreach ((array) ($site['field_groups'] ?? []) as $gk => $def) {
+            $checkRefs($def['fields'] ?? null, "field_groups \"{$gk}\"");
+        }
+        foreach ($app->config->selfIncludingGroups() as $name) {
+            $issues[] = "field_groups \"{$name}\": includes itself (directly or through another group); the inner reference is ignored.";
         }
 
         // `item` fields must reference a declared item_type — otherwise the
@@ -1029,14 +1045,7 @@ $commands = [
                 }
             }
         };
-        // Page templates entram só na checagem de referência (item/form): é
-        // onde o campo `form` mais aparece. A validação estrutural continua
-        // nas mesmas listas de antes.
-        $refLists = $fieldLists;
-        foreach ((array) ($site['page_templates'] ?? []) as $key => $def) {
-            if (is_array($def['fields'] ?? null)) $refLists["Page template \"{$key}\""] = $resolve($def['fields']);
-        }
-        foreach ($refLists as $path => $fields) {
+        foreach ($fieldLists as $path => $fields) {
             $checkItemTypes($fields, $path);
         }
 
@@ -1071,7 +1080,7 @@ $commands = [
                 }
             }
         };
-        foreach ($refLists as $path => $fields) {
+        foreach ($fieldLists as $path => $fields) {
             // Só os campos de item type viram filtro: em página, opções,
             // taxonomia, membros ou bloco a flag não teria efeito nenhum.
             $checkFilterable($fields, $path, false, str_starts_with((string) $path, 'Item type '));
