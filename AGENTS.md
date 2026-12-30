@@ -249,7 +249,7 @@ but often sit next to it in `<head>`.)
 | `file` | Reference to ANY media library entry (mirrors `image`, without the image-only restriction — video, audio, documents, archives). Stored as **integer media ID**. Optional `accept` (array of category strings: `image`, `video`, `audio`, `document`, `archive`) limits which categories the picker shows. Resolve with `file_url($id)` or `media($id)` for metadata (name, mime, size). |
 | `select` | Dropdown — define `options` as `{value: label}` |
 | `boolean` | Checkbox (true/false) |
-| `number` | Numeric input |
+| `number` | Numeric input, decimals included. Stored as a JSON number (`19.9`), or `null` when empty |
 | `email`, `url`, `date` | HTML5 input variants |
 | `repeater` | Repeating group of subfields. Define `fields` array on the field. Optional `title_field` names a subfield to label each collapsed row instead of `ITEM 01` — see below. |
 | `flexible` | Like a repeater, but each row picks a layout (named group of fields) from a predefined set. Define `layouts: {key: {label, fields}}` on the field. Each saved row carries `_layout` so the theme can switch on it. Modeled after ACF Pro's Flexible Content. |
@@ -266,6 +266,12 @@ work like `image` — `field('name')` returns an array of media IDs; pass
 each through `image_url($id)` in the theme to render. Flexible
 content: `field('name')` returns a list of dicts each with `_layout` +
 the saved subfield values; iterate and switch on `_layout` to render.
+
+**What `required` does.** In the panel, the save stops while a required
+`text`, `textarea`, `select`, `number`, `email`, `url` or `date` is empty. On
+the other types it only shows the `*`: there, the REST API and the content
+commands are the ones that enforce it. Only the default language is asked, and
+a field hidden by `show_if` never is.
 
 **`show_if` — conditional fields.** Any field can declare a condition against
 a **sibling** in the same scope:
@@ -507,7 +513,8 @@ All helpers are in `core/helpers.php` and globally available in templates.
 ### Items / Terms
 
 - `items($type, $args = [])` — query items. Args: `limit`, `offset`, `status`,
-  `term`, `order`. Default status = `published`.
+  `term`, `order`. Default status = `published`. Items with the same date keep
+  the same order from one page of the list to the next.
 - `terms($taxonomy)` — all terms in a taxonomy.
 - `the_terms($taxonomy)` — terms attached to current item.
 - `item($id)` — resolve an `item`-field value (an integer id) to the `Item`
@@ -703,15 +710,26 @@ single-frame GIF gets variants and keeps its transparency — GIF has no partial
 alpha, so a half-transparent edge pixel comes out opaque in the content's
 color.
 
+**A phone photo comes out upright.** Phones store the picture lying down plus
+a mark saying how to turn it (EXIF orientation). Variants follow the mark, and
+the library keeps the width and height as the photo appears.
+
+**A photo too big for PHP's memory has no variants.** For that one job Velk
+raises `memory_limit`, up to 256 MB (a photo of some 50 megapixels). Past
+that, or where the host doesn't let it change the limit, the upload works all
+the same and `image_url()` returns the original.
+
 **Generation is write-time, never lazy.** The thumb is generated at
 upload; field variants are generated when content is saved (page, item,
 option, term) — never on demand at render/URL time (that was the failure
 mode of the older, removed design). Both paths are idempotent (an
 existing variant file is left alone) and non-fatal (missing GD, or any
 GD error, just skips generation — the original stays servable).
-At-save generation walks the WHOLE field tree, so `image`/`gallery`
-fields nested inside `group`, `tabs`, `repeater` or `flexible` (at any
-depth) get their variants just like top-level ones. Member fields can
+At-save generation walks the WHOLE field tree, in every language, so
+`image`/`gallery` fields nested inside `group`, `tabs`, `repeater` or
+`flexible` (at any depth) and an image changed only in a translation get
+their variants just like top-level ones. The panel, the REST API and the
+content commands all do it. Member fields can
 declare `variants` too — the registry and
 `schema:validate` treat them like any other image/gallery field — but
 member saves never trigger generation; those images only get variants
@@ -723,10 +741,11 @@ its URL; missing → the ORIGINAL's URL. Never a 404, never triggers
 generation. `'full'` (default) always returns the original.
 
 **CLI:** `bin/velk media:variants [--regen]` backfills the thumb + every
-declared variant for every image — a superset, so it also covers nested
-repeater/flexible fields and translations that save-time generation
-skips. `--regen` rebuilds files that already exist (use after changing a
-variant's dimensions) and deletes the variants an animated GIF still has from
+declared variant for every image, whether or not some content uses it, so it
+also covers member photos and content saved before the variant existed.
+`--regen` rebuilds files that already exist (use after changing a
+variant's dimensions, or to turn upright the phone photos sent before v3.12.0)
+and deletes the variants an animated GIF still has from
 an older version; without it, animated GIFs just count as skipped. Run it
 after upgrading an existing site to a version with this feature, or after editing `variants` in `site.json`.
 
@@ -774,6 +793,25 @@ Tables (see `migrations/` for full schema — that folder is removed by the inst
 **`fields` columns are JSON.** Items and terms have native MySQL JSON columns
 that hold all custom field values. To query inside JSON, use MySQL's
 `->>'$.field_name'` operator.
+
+**The same read runs once per request.** `$db->remember($key, fn() => …)`
+keeps the answer until the next write to any table: a page that needs the same
+language, photo or address dozens of times makes one query. Use it for a small
+read that repeats, with a key that names what was read and its parameters.
+Inside a transaction it always reads again, and so does everything after
+someone takes the raw connection with `$db->pdo()`, since Velk can't see what
+is written through it: in `theme/functions.php`, use `$db->query()`.
+
+**A list doesn't need the content.** `Page::outline($key)`,
+`Item::titles($type)` and `Item::countsByType()` read only what a link, a menu
+or a picker shows; `Page::findByKey()` and `items()` bring every field.
+
+**Dates follow `APP_TIMEZONE`.** The connection's clock is set to the site's
+time zone, so a date filled by MySQL (`NOW()`, a `created_at` default) and one
+filled by PHP agree.
+
+**`$db->transaction()` doesn't nest.** Code that may already be inside one asks
+`$db->inTransaction()` first.
 
 ## CLI commands
 
@@ -825,6 +863,22 @@ the admin UI: `item:types`, `item:list`, `item:get`, `item:create`,
 avoiding shell-quoting issues). Run `./bin/velk --help` for the full list
 with flags.
 
+They write by the panel's rules (same services: length of texts, templates,
+parents, image variants), and what's wrong comes back as a message naming the
+field. What to know when scripting them:
+
+- A type with `templates` needs `template` on `item:create`. `item:schema
+  <type>` lists the templates, each with its own fields.
+- An update checks only the fields that came: an old blank `required` field
+  doesn't block a change to another one.
+- A slug taken by a sibling is an error (no `-2`), and a slug that exists
+  under two parents asks for the id.
+- A field `site.json` doesn't declare is kept, so check the names against
+  `item:schema` or `page:schema`.
+- With `--format=json`, every answer is one JSON object on stdout, errors
+  included (`{"ok": false, "error": "…", "details": […]}`, exit 0). In text,
+  an error goes to stderr and exits 1.
+
 ### Auto-migrate on web boot
 
 An installed Velk site automatically applies pending migrations on the first web request after an upgrade. This lets no-shell hosts (shared hosting without SSH) upgrade by simply uploading the new engine files — no CLI step required.
@@ -839,7 +893,8 @@ good boot: delete it to see the setup screen again.
 
 **`AUTO_MIGRATE`** (`.env`) — enabled by default; set `AUTO_MIGRATE=false` to disable and manage migrations manually via `bin/velk migrate`.
 
-**What the visitor may see during an upgrade:**
+**What the visitor may see during an upgrade** (in English, Portuguese or
+Spanish, by the browser's language; so do the page above and the setup screen):
 
 - **"Atualizando…"** — another request is already applying migrations; the page auto-refreshes in a few seconds.
 - **"Atualização falhou"** — a migration failed. The page is intentionally generic (no stack trace shown to the public).
@@ -1122,7 +1177,7 @@ raw apostrophe inside a single-quoted value ends it), or that has content
 inside, and say which field and block.
 
 Image variants for a block's images are generated when the block is saved in
-the admin window. For content written outside it, run
+the admin window. For a block written outside it, run
 `bin/velk media:variants`.
 
 `schema:validate` checks the declaration: block keys, `label`, `file` and
@@ -2149,7 +2204,9 @@ effects that already happened in the world.
    A form with [`registration`](#registrations) takes its own path from here:
    it saves a registration to `registrations` instead, and never writes here.
 3. The configured recipients (set in `/admin/forms/{id}`) receive an email
-   with all submitted values formatted as a table.
+   with all submitted values formatted as a table. Its texts follow
+   `i18n.default` in `site.json` (Portuguese when the site doesn't declare it,
+   English when it's a language other than English, Portuguese or Spanish).
 4. The user is redirected back to the referrer; theme reads the result via
    `form_status($id)` to render success / error.
 
