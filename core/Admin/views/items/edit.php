@@ -218,7 +218,7 @@ $needsTemplateFirst = ($templateMode === 'list' && $fieldsMode === 'per_template
                 $langValues = $fieldsTrans[$lang->code] ?? [];
                 ?>
                 <?php if (!empty($fieldDefs)): ?>
-                    <?= \Velk\FieldRenderer::renderFields($fieldDefs, $langValues, $namePrefix) ?>
+                    <?= \Velk\FieldRenderer::renderFields($fieldDefs, $langValues, $namePrefix, $item?->fields ?? []) ?>
                 <?php endif; ?>
 
                 <?php if (!empty($seoFields)): ?>
@@ -226,7 +226,7 @@ $needsTemplateFirst = ($templateMode === 'list' && $fieldsMode === 'per_template
                         <div class="form-seo__head">
                             <h2 class="form-seo__title"><?= __('items.seo_heading') ?> — <?= e($lang->label) ?></h2>
                         </div>
-                        <?= \Velk\FieldRenderer::renderFields($seoFields, $langValues, $namePrefix) ?>
+                        <?= \Velk\FieldRenderer::renderFields($seoFields, $langValues, $namePrefix, $item?->fields ?? []) ?>
                     </div>
                 <?php endif; ?>
             </div>

@@ -40,7 +40,7 @@ $translations = $translations ?? [];
         <div class="lang-tabs" data-lang-tabs>
             <button type="button" class="lang-tabs__btn is-active" data-lang-tab="<?= e($defaultLanguage) ?>">
                 <?= e(\Velk\App::instance()->i18n->labelFor($defaultLanguage)) ?>
-                <span class="lang-tabs__badge">default</span>
+                <span class="lang-tabs__badge"><?= __('items.default_badge') ?></span>
             </button>
             <?php foreach ($languages as $lang): ?>
                 <?php $hasContent = !empty($translations[$lang->code]); ?>
@@ -65,7 +65,7 @@ $translations = $translations ?? [];
                     <?= __('options.translating_note', ['lang' => $lang->label]) ?>
                 </div>
 
-                <?= \Velk\FieldRenderer::renderFields($fieldDefs, $translations[$lang->code] ?? [], 'fields_translations[' . $lang->code . ']') ?>
+                <?= \Velk\FieldRenderer::renderFields($fieldDefs, $translations[$lang->code] ?? [], 'fields_translations[' . $lang->code . ']', $values) ?>
             </div>
         <?php endforeach; ?>
     <?php endif; ?>

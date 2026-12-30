@@ -185,7 +185,7 @@ $defaultSlugDisplay  = $isCustom ? ($values['slug'] ?? '') : ltrim((string) ($pa
                 $langValues = $fieldsTrans[$lang->code] ?? [];
                 ?>
                 <?php if (!empty($fieldDefs)): ?>
-                    <?= \Velk\FieldRenderer::renderFields($fieldDefs, $langValues, $namePrefix) ?>
+                    <?= \Velk\FieldRenderer::renderFields($fieldDefs, $langValues, $namePrefix, $page->fields ?? []) ?>
                 <?php endif; ?>
 
                 <?php if (!empty($seoFields)): ?>
@@ -193,7 +193,7 @@ $defaultSlugDisplay  = $isCustom ? ($values['slug'] ?? '') : ltrim((string) ($pa
                         <div class="form-seo__head">
                             <h2 class="form-seo__title"><?= __('items.seo_heading') ?> — <?= e($lang->label) ?></h2>
                         </div>
-                        <?= \Velk\FieldRenderer::renderFields($seoFields, $langValues, $namePrefix) ?>
+                        <?= \Velk\FieldRenderer::renderFields($seoFields, $langValues, $namePrefix, $page->fields ?? []) ?>
                     </div>
                 <?php endif; ?>
             </div>

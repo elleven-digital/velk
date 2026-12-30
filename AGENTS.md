@@ -253,7 +253,7 @@ but often sit next to it in `<head>`.)
 | `email`, `url`, `date` | HTML5 input variants |
 | `repeater` | Repeating group of subfields. Define `fields` array on the field. Optional `title_field` names a subfield to label each collapsed row instead of `ITEM 01` — see below. |
 | `flexible` | Like a repeater, but each row picks a layout (named group of fields) from a predefined set. Define `layouts: {key: {label, fields}}` on the field. Each saved row carries `_layout` so the theme can switch on it. Modeled after ACF Pro's Flexible Content. |
-| `link` | Composite link: optional `title` + `url` + an "abrir em nova aba" checkbox. Stored as `{title, url, new_tab}` (or `null` when the URL is blank). The URL is required *semantically* (blank ⇒ empty link), **not** via HTML `required` — so an empty optional link never blocks a page save. URL is stored as typed (allows `mailto:`, `#anchor`, relative; no scheme whitelist — trusted editor input). Render in the theme with `link_tag(field('cta'))`. |
+| `link` | Composite link: optional `title` + `url` + an "abrir em nova aba" checkbox. Stored as `{title, url, new_tab}` (or `null` when the URL is blank). The URL is required *semantically* (blank ⇒ empty link), **not** via HTML `required` — so an empty optional link never blocks a page save. The address may be complete (`https://…`), `mailto:`, `tel:`, or one of the site's own, starting with `/`, `#` or `?`; the field refuses the rest (`exemplo.com` without `https://`, `javascript:`). Render in the theme with `link_tag(field('cta'))`. |
 | `item` | Reference to another item, picked via an inline searchable combobox. Define `item_type` on the field (the target type slug from `item_types`); the menu offers only **published** items of that type. Stored as the target item's **integer id** (or `null` when empty), exactly like `image`. Resolve in the theme with `item(field('produto_destaque'))`, which returns an `Item` (or `null` if missing/deleted). |
 | `form` | A form **created in the panel** from a `form_templates` entry, picked via the same searchable combobox. Optional `form_template` limits the menu to forms of that template. Stored as the form's **string id** (or `null`). Forms declared in `site.json → forms` are not offered — the theme renders those by hand. Render in the theme with `form_render(field('formulario'))`. See [Form templates](#form-templates-forms-created-in-the-panel). |
 | *(option)* `filterable` | Any `select`, `boolean`, `date`, `number` or `item` field of an **item type** can add `"filterable": true` (default `false`) to appear in the admin item list's **Filtros** panel. Not in repeaters/flexible fields, and not on pages, options or taxonomies. See [Filters on the item list](#filters-on-the-item-list). |
@@ -295,6 +295,9 @@ expression language.
   `schema:validate` rejects it.
 - **Values of hidden fields are still saved.** Hidden is not deleted, so
   toggling back and forth doesn't lose what was typed.
+- **In a language tab, a blank answer follows the default language.** Leaving
+  `tem_cta` as "Same as the default language" shows the CTA fields for
+  translation whenever the default language has a CTA.
 - A malformed condition leaves the field **visible** — disappearing from a
   config typo is worse than one extra field, and `schema:validate` catches the
   typo anyway (unknown target, self-reference, missing or duplicated operator).

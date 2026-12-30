@@ -148,7 +148,7 @@ $needsTemplateFirst = ($templateMode === 'list' && $fieldsMode === 'per_template
                 </div>
 
                 <?php if (!empty($fieldDefs)): ?>
-                    <?= \Velk\FieldRenderer::renderFields($fieldDefs, $term?->fieldsTranslations[$lang->code] ?? [], "fields_translations[{$lang->code}]") ?>
+                    <?= \Velk\FieldRenderer::renderFields($fieldDefs, $term?->fieldsTranslations[$lang->code] ?? [], "fields_translations[{$lang->code}]", $term?->fields ?? []) ?>
                 <?php endif; ?>
             </div>
         <?php endforeach; ?>

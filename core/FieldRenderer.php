@@ -117,7 +117,13 @@ final class FieldRenderer
         return $current === $expected;
     }
 
-    public static function renderFields(array $fieldDefs, array $values, string $namePrefix = 'fields'): string
+    /**
+     * @param array<string,mixed> $inherited na aba de tradução, os valores do
+     *                                       idioma padrão: o que decide um
+     *                                       `show_if` cuja resposta não foi
+     *                                       dada na própria tradução
+     */
+    public static function renderFields(array $fieldDefs, array $values, string $namePrefix = 'fields', array $inherited = []): string
     {
         // Aba de tradução: `required` sai de TODO campo.
         //
@@ -162,7 +168,7 @@ final class FieldRenderer
             if (isset($field['show_if']) && is_array($field['show_if'])) {
                 $field['__conditional'] = $field['show_if'];
                 $field['__required_original'] = !empty($field['required']);
-                if (!self::matchesShowIf($field, $values)) {
+                if (!self::matchesShowIf($field, $values + $inherited)) {
                     $field['__hidden'] = true;
                     // `required` num campo escondido trava o submit sem nada
                     // visível na tela: o navegador tenta focar um elemento que
@@ -185,6 +191,7 @@ final class FieldRenderer
             if ($type === 'group' || $type === 'tabs') {
                 // Containers receive the whole flat values array — their
                 // children resolve their own values from it.
+                $field['__inherited'] = $inherited;
                 $html .= self::render($field, $values, $namePrefix);
                 continue;
             }
@@ -488,6 +495,23 @@ final class FieldRenderer
     }
 
     /**
+     * Como começa o endereço de um campo `link`: completo (http, https), de
+     * e-mail ou telefone, ou do próprio site (`/contato`, `#preco`,
+     * `?pagina=2`). "exemplo.com" fica de fora: sem o https:// o navegador o
+     * lê como uma página do site.
+     *
+     * Vale no PHP e no `pattern` do `<input>`, que não tem modo sem distinção
+     * de maiúsculas.
+     */
+    private const LINK_ADDRESS = '/|#|\\?|\\.\\.?/|[hH][tT][tT][pP][sS]?:|[mM][aA][iI][lL][tT][oO]:|[tT][eE][lL]:';
+
+    /** O endereço serve para um campo `link`? */
+    public static function isLinkAddress(string $url): bool
+    {
+        return is_safe_url($url) && preg_match('~^\s*(?:' . self::LINK_ADDRESS . ')~', $url) === 1;
+    }
+
+    /**
      * Normaliza o valor POSTado de um campo `item` para o id do item
      * (int positivo) ou null. Puro, sem lookup de banco — mesma política
      * de image/gallery (que só coagem o id).
@@ -547,7 +571,7 @@ final class FieldRenderer
             $open ? ' open' : '',
             self::chevron(),
             e($label),
-            self::renderFields($subFields, $values, $namePrefix)
+            self::renderFields($subFields, $values, $namePrefix, (array) ($field['__inherited'] ?? []))
         );
     }
 
@@ -586,7 +610,7 @@ final class FieldRenderer
             $panelsHtml .= sprintf(
                 '<div class="field-tabs__panel%s" data-field-tab-panel role="tabpanel">%s</div>',
                 $active,
-                self::renderFields((array) ($tab['fields'] ?? []), $values, $namePrefix)
+                self::renderFields((array) ($tab['fields'] ?? []), $values, $namePrefix, (array) ($field['__inherited'] ?? []))
             );
             $i++;
         }
@@ -907,13 +931,14 @@ final class FieldRenderer
         $required = !empty($field['required']) ? ' required' : '';
         $placeholder = isset($field['placeholder']) ? ' placeholder="' . e((string) $field['placeholder']) . '"' : '';
         return sprintf(
-            '<input class="input" type="%s" name="%s" id="%s" value="%s"%s%s>',
+            '<input class="input" type="%s" name="%s" id="%s" value="%s"%s%s%s>',
             e($htmlType),
             e($name),
             e($id),
             e($value),
             $placeholder,
-            $required
+            $required,
+            (string) ($field['__attrs'] ?? '')
         );
     }
 
@@ -1327,7 +1352,17 @@ final class FieldRenderer
     private static function renderLink(string $name, string $id, mixed $value, array $field): string
     {
         $link = is_array($value) ? $value : [];
-        $urlInput = self::renderInput('url', $name . '[url]', $id . '_url', $link['url'] ?? '', ['placeholder' => 'https://...']);
+        // `type="url"` só aceita endereço completo: uma página com um botão
+        // para `/contato` não salvava mais. O `pattern` faz a mesma recusa na
+        // tela, com o que o campo de fato aceita (o `title` é a explicação).
+        $urlInput = self::renderInput('text', $name . '[url]', $id . '_url', $link['url'] ?? '', [
+            'placeholder' => 'https://...',
+            '__attrs' => sprintf(
+                ' inputmode="url" autocapitalize="off" spellcheck="false" pattern="%s" title="%s"',
+                e('\s*(?:' . self::LINK_ADDRESS . ').*'),
+                e(__('fields.link_url_format'))
+            ),
+        ]);
         $titleInput = self::renderInput('text', $name . '[title]', $id . '_title', $link['title'] ?? '', []);
         $newTabInput = self::renderBoolean($name . '[new_tab]', $id . '_new_tab', $link['new_tab'] ?? false, ['inline_label' => __('fields.link_open_new_tab')]);
         // "Abrir em nova aba" divide a linha com a URL porque é atributo DELA

@@ -124,3 +124,32 @@ test('collectTranslation: sim/não dentro de grupo e aba segue a mesma regra', f
     check_same([], FieldRenderer::collectTranslation($defs, ['destaque' => ''], ['destaque' => true]));
     check_same(['destaque' => false], FieldRenderer::collectTranslation($defs, ['destaque' => '0'], ['destaque' => true]));
 });
+
+// ── Campo condicional na aba de tradução ────────────────────────────────────
+
+/** Se o campo `texto_cta` saiu escondido no HTML. */
+if (!function_exists('fti_escondido')) {
+    function fti_escondido(array $values, array $padrao): bool
+    {
+        $html = FieldRenderer::renderFields([
+            ['name' => 'tem_cta', 'type' => 'boolean'],
+            ['type' => 'group', 'label' => 'G', 'fields' => [
+                ['name' => 'texto_cta', 'type' => 'text', 'show_if' => ['field' => 'tem_cta', 'equals' => true]],
+            ]],
+        ], $values, 'fields_translations[en]', $padrao);
+        check(preg_match('/<div class="field field--text"[^>]*>/', $html, $m) === 1, $html);
+        return str_contains($m[0], ' hidden');
+    }
+}
+
+test('show_if na tradução: sem resposta própria, vale a do idioma padrão', function () {
+    fti_boot();
+    check_same(false, fti_escondido([], ['tem_cta' => true]), 'padrão sim');
+    check_same(true, fti_escondido([], ['tem_cta' => false]), 'padrão não');
+});
+
+test('show_if na tradução: a resposta da própria tradução ganha', function () {
+    fti_boot();
+    check_same(true, fti_escondido(['tem_cta' => false], ['tem_cta' => true]), 'tradução não');
+    check_same(false, fti_escondido(['tem_cta' => true], ['tem_cta' => false]), 'tradução sim');
+});

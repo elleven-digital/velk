@@ -95,3 +95,54 @@ test('link_tag: escapa url e texto (XSS)', function () {
     check(strpos($html, '<script>') === false, 'url não injeta <script>');
     check(strpos($html, '<b>oi</b>') === false, 'texto é escapado');
 });
+
+// ── O endereço que o painel aceita ──────────────────────────────────────────
+//
+// O campo era um `<input type="url">`: o navegador só aceita endereço
+// completo nele, então uma página com um botão para `/contato` não salvava
+// mais, com o conteúdo que a própria documentação dizia ser válido.
+
+if (!function_exists('link_input')) {
+    /** O `<input>` do endereço e o `pattern` dele. */
+    function link_input(string $url = ''): array
+    {
+        // Os textos do campo passam por __(), que lê o adminI18n do App atual.
+        $app = new \Velk\App(new \Velk\Config(dirname(__DIR__, 2)));
+        $app->adminI18n = new \Velk\Admin\I18n(dirname(__DIR__, 2) . '/core/Admin/lang', 'en', 'en');
+        $html = FieldRenderer::render(['name' => 'cta', 'type' => 'link'], ['url' => $url]);
+        check(preg_match('/<input[^>]*name="fields\[cta\]\[url\]"[^>]*>/', $html, $m) === 1, $html);
+        preg_match('/ pattern="([^"]*)"/', $m[0], $p);
+        return [$m[0], html_entity_decode($p[1] ?? '')];
+    }
+
+    /** O navegador aceita o valor? `pattern` vale para o valor inteiro. */
+    function link_aceita(string $url): bool
+    {
+        [, $pattern] = link_input();
+        return $pattern === '' || preg_match('~^(?:' . $pattern . ')$~u', $url) === 1;
+    }
+}
+
+test('link/painel: endereço do próprio site, âncora, e-mail e telefone são aceitos', function () {
+    [$input] = link_input('/contato');
+    check(!str_contains($input, 'type="url"'), 'type="url" só aceita endereço completo: ' . $input);
+    foreach (['/contato', '/', '#preco', '?pagina=2', '../sobre', './sobre', 'https://velkcms.com/x?y=1#z', 'HTTP://exemplo.com', 'mailto:oi@exemplo.com', 'tel:+551133334444', '//cdn.exemplo.com/x', '  /contato  '] as $url) {
+        check(link_aceita($url), $url);
+    }
+});
+
+test('link/painel: endereço sem https:// e esquema perigoso são recusados na tela', function () {
+    // "exemplo.com" sem esquema viraria um endereço relativo quebrado, e um
+    // `javascript:` sumiria no Salvar sem aviso (collectLink o descarta).
+    foreach (['exemplo.com', 'www.exemplo.com.br/x', 'contato', 'javascript:alert(1)', 'data:text/html,x'] as $url) {
+        check(!link_aceita($url), $url);
+    }
+    [$input] = link_input();
+    check(preg_match('/ title="[^"]+"/', $input) === 1, 'o navegador mostra o title ao recusar: ' . $input);
+});
+
+test('link/API: mesma regra do painel', function () {
+    foreach (['/contato' => true, '#x' => true, 'mailto:a@b.c' => true, 'https://x.com' => true, 'exemplo.com' => false, 'javascript:alert(1)' => false] as $url => $ok) {
+        check_same($ok, FieldRenderer::isLinkAddress((string) $url), (string) $url);
+    }
+});

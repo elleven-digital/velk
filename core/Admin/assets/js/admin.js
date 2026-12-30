@@ -820,11 +820,16 @@ const makeRowsSortable = (rowsEl, { onReorder }) => {
 };
 
 // Valor de um campo para comparação (não para exibição — isso é readFieldText).
-// Select devolve o VALUE, não o rótulo; boolean devolve true/false.
+// Select devolve o VALUE, não o rótulo; boolean devolve true/false — ou null
+// na aba de tradução, onde é um select com "Igual ao idioma padrão".
 const readFieldValue = (fieldEl) => {
   if (!fieldEl) return null;
   const type = fieldEl.dataset.fieldType || 'text';
-  if (type === 'boolean') return !!fieldEl.querySelector('input[type="checkbox"]')?.checked;
+  if (type === 'boolean') {
+    const choice = fieldEl.querySelector('select');
+    if (choice) return choice.value === '' ? null : choice.value === '1';
+    return !!fieldEl.querySelector('input[type="checkbox"]')?.checked;
+  }
   if (type === 'select') return fieldEl.querySelector('select')?.value ?? null;
   // Grupo de opções (radio): o valor da marcada. Sem este ramo cairia no
   // `input` genérico abaixo e devolveria sempre o valor da PRIMEIRA opção.
@@ -843,13 +848,24 @@ const initConditionalField = (fieldEl) => {
   try { cond = JSON.parse(fieldEl.dataset.showIf); } catch (e) { return; }
   if (!cond || typeof cond.field !== 'string' || !cond.field) return;
 
-  // Escopo: a linha de repetidor mais próxima, ou o formulário. É o mesmo
-  // array plano de valores que o PHP avaliou — e a comparação por `closest`
-  // impede capturar um campo de mesmo nome de um repetidor ANINHADO.
-  const scope = fieldEl.closest('[data-repeater-row]') || fieldEl.closest('form') || document;
-  const controller = [...scope.querySelectorAll(`[data-field-name="${CSS.escape(cond.field)}"]`)]
-    .find((el) => (el.closest('[data-repeater-row]') || el.closest('form') || document) === scope);
+  // Escopo: a linha (repetidor ou bloco flexível) mais próxima, a aba do
+  // idioma, ou o formulário. É o mesmo array plano de valores que o PHP
+  // avaliou — e comparar o escopo dos dois impede capturar um campo de mesmo
+  // nome de uma linha ANINHADA ou de outro idioma.
+  const scopeOf = (el) => el.closest('[data-repeater-row], [data-flexible-row]')
+    || el.closest('[data-lang-panel]') || el.closest('form') || document;
+  const controllerIn = (scope) => [...scope.querySelectorAll(`[data-field-name="${CSS.escape(cond.field)}"]`)]
+    .find((el) => scopeOf(el) === scope);
+  const scope = scopeOf(fieldEl);
+  const controller = controllerIn(scope);
   if (!controller) return;
+
+  // Na aba de um idioma, uma resposta em branco herda a do idioma padrão (a
+  // primeira aba) — como o $inherited do FieldRenderer::renderFields().
+  const mainPanel = scope.matches?.('[data-lang-panel]')
+    ? scope.closest('form')?.querySelector('[data-lang-panel]')
+    : null;
+  const inherited = mainPanel && mainPanel !== scope ? controllerIn(mainPanel) : null;
 
   // Mesma tolerância do looseEquals no PHP: booleano normalizado, resto
   // comparado como string. `===` faria `equals: true` falhar num checkbox.
@@ -860,7 +876,8 @@ const initConditionalField = (fieldEl) => {
   };
 
   const sync = () => {
-    const current = readFieldValue(controller);
+    let current = readFieldValue(controller);
+    if (inherited && (current === null || current === '')) current = readFieldValue(inherited);
     let visible = true;
     if (Array.isArray(cond.in)) visible = cond.in.some((v) => eq(current, v));
     else if ('equals' in cond) visible = eq(current, cond.equals);
@@ -876,9 +893,25 @@ const initConditionalField = (fieldEl) => {
     }
   };
 
-  controller.addEventListener('input', sync);
-  controller.addEventListener('change', sync);
+  [controller, inherited].forEach((el) => {
+    el?.addEventListener('input', sync);
+    el?.addEventListener('change', sync);
+  });
   sync();
+};
+
+// Liga tudo o que pode vir dentro de uma linha recém-criada (repetidor ou
+// bloco flexível). Uma lista só: com uma cópia em cada um dos dois, o campo
+// condicional tinha ficado de fora do bloco flexível.
+const wireNewRow = (row) => {
+  row.querySelectorAll('[data-richtext]').forEach(initRichText);
+  row.querySelectorAll('[data-repeater]').forEach(initRepeater);
+  row.querySelectorAll('[data-image-field]').forEach(initImageField);
+  row.querySelectorAll('[data-file-field]').forEach(initFileField);
+  row.querySelectorAll('[data-item-field]').forEach(initItemField);
+  row.querySelectorAll('[data-gallery-field]').forEach(initGalleryField);
+  row.querySelectorAll('[data-flexible-field]').forEach(initFlexibleField);
+  row.querySelectorAll('[data-show-if]').forEach(initConditionalField);
 };
 
 // Checkbox que revela outro bloco quando marcado.
@@ -1093,15 +1126,7 @@ const initRepeater = (root) => {
     if (newRow) {
       rowsEl.appendChild(newRow);
       bindRow(newRow);
-      // Init any nested widgets inside the freshly inserted row
-      newRow.querySelectorAll('[data-richtext]').forEach(initRichText);
-      newRow.querySelectorAll('[data-repeater]').forEach(initRepeater);
-      newRow.querySelectorAll('[data-image-field]').forEach(initImageField);
-      newRow.querySelectorAll('[data-file-field]').forEach(initFileField);
-      newRow.querySelectorAll('[data-item-field]').forEach(initItemField);
-      newRow.querySelectorAll('[data-gallery-field]').forEach(initGalleryField);
-      newRow.querySelectorAll('[data-flexible-field]').forEach(initFlexibleField);
-      newRow.querySelectorAll('[data-show-if]').forEach(initConditionalField);
+      wireNewRow(newRow);
     }
   });
 
@@ -2102,16 +2127,9 @@ const initFlexibleField = (root) => {
       rowsEl.appendChild(newRow);
       bindRow(newRow);
 
-      // Initialize any nested widgets inside the new row. Flexible
-      // can contain anything a regular form can — including other
-      // flexible/repeater fields if the user wires it up.
-      newRow.querySelectorAll('[data-richtext]').forEach(initRichText);
-      newRow.querySelectorAll('[data-repeater]').forEach(initRepeater);
-      newRow.querySelectorAll('[data-image-field]').forEach(initImageField);
-      newRow.querySelectorAll('[data-file-field]').forEach(initFileField);
-      newRow.querySelectorAll('[data-item-field]').forEach(initItemField);
-      newRow.querySelectorAll('[data-gallery-field]').forEach(initGalleryField);
-      newRow.querySelectorAll('[data-flexible-field]').forEach(initFlexibleField);
+      // Flexible can contain anything a regular form can — including
+      // other flexible/repeater fields if the user wires it up.
+      wireNewRow(newRow);
 
       reindex();
       updateEmptyState();
@@ -2767,17 +2785,30 @@ const initMobileMenu = () => {
 // invalid field before the browser tries to focus it, walking node by
 // node so interleaved containers (a tab inside a collapsed row inside
 // another tab) all open along the way.
+//
+// Tabs (field tabs and language tabs) show one panel at a time, and the
+// browser focuses the FIRST invalid field of the submit: only that one may
+// switch tabs, or a later one would hide it again.
+let invalidPass = false;
 document.addEventListener('invalid', (e) => {
   const el = e.target;
   if (!(el instanceof Element)) return;
+  const first = !invalidPass;
+  if (first) {
+    invalidPass = true;
+    setTimeout(() => { invalidPass = false; }, 0);
+  }
   for (let n = el.parentElement; n; n = n.parentElement) {
+    if (first && n.matches('[data-lang-panel]') && n.hidden) {
+      n.parentElement.querySelector(`[data-lang-tab="${CSS.escape(n.dataset.langPanel)}"]`)?.click();
+    }
     if (n.tagName === 'DETAILS' && !n.open && n.matches('[data-field-group]')) {
       n.open = true;
     }
     if (n.classList && n.classList.contains('is-collapsed') && n.matches('[data-repeater-row], [data-flexible-row]')) {
       n.classList.remove('is-collapsed');
     }
-    if (n.matches && n.matches('[data-field-tab-panel]') && !n.classList.contains('is-active')) {
+    if (first && n.matches('[data-field-tab-panel]') && !n.classList.contains('is-active')) {
       const panelsWrap = n.parentElement;
       const root = panelsWrap?.parentElement;
       const nav = root?.querySelector(':scope > .field-tabs__nav');

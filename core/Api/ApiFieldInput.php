@@ -367,7 +367,7 @@ final class ApiFieldInput
             }
         }
         $url = $value['url'] ?? null;
-        if (!is_string($url) || trim($url) === '' || !is_safe_url(trim($url))) {
+        if (!is_string($url) || !FieldRenderer::isLinkAddress($url)) {
             $errors["{$key}.url"] = __raw('api.field.link_url');
         }
         if (isset($value['title']) && !is_string($value['title'])) {
