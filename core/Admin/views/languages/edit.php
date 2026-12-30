@@ -46,7 +46,7 @@ $isNew = $language === null;
         <div class="field">
             <label class="field__label" for="url_prefix"><?= __('languages.field_url_prefix') ?></label>
             <div class="field__control">
-                <input class="input" type="text" name="url_prefix" id="url_prefix" value="<?= e($values['url_prefix']) ?>" placeholder="/en">
+                <input class="input" type="text" name="url_prefix" id="url_prefix" maxlength="20" value="<?= e($values['url_prefix']) ?>" placeholder="/en">
             </div>
             <p class="field__help"><?= __('languages.url_prefix_help') ?></p>
             <?php if (!empty($errors['url_prefix'])): ?>

@@ -15,6 +15,7 @@ use Velk\Services\FormCsv;
 use Velk\Services\LeadFile;
 use Velk\Services\PanelFormService;
 use Velk\Services\RegistrationService;
+use Velk\Services\TextRules;
 use Velk\Models\PanelForm;
 
 final class FormController extends Controller
@@ -529,6 +530,11 @@ final class FormController extends Controller
         }
 
         $snippet = (string) ($request->post['conversion_snippet'] ?? '');
+        $tooLong = self::tooLong(['snippet' => $snippet], ['snippet' => TextRules::TEXT_BYTES]);
+        if ($tooLong !== []) {
+            $this->app->session->flash('error', $tooLong['snippet']);
+            return Response::redirect(admin_url('forms/' . $id));
+        }
 
         FormSettings::save(
             $id,
@@ -556,6 +562,11 @@ final class FormController extends Controller
 
         if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
             $this->app->session->flash('error', __('auth.invalid_email'));
+            return Response::redirect(admin_url('forms/' . $id));
+        }
+        $tooLong = self::tooLong(['name' => $name], ['name' => 255]);
+        if ($tooLong !== []) {
+            $this->app->session->flash('error', $tooLong['name']);
             return Response::redirect(admin_url('forms/' . $id));
         }
 

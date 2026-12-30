@@ -126,6 +126,7 @@ final class MemberController extends Controller
             $values['two_factor'] = !empty($request->post['two_factor']);
             $password             = (string) ($request->post['password'] ?? '');
 
+            $errors += self::tooLong($values, ['name' => 255]);
             if ($values['email'] === '' || !filter_var($values['email'], FILTER_VALIDATE_EMAIL)) {
                 $errors['email'] = __('auth.invalid_email');
             }

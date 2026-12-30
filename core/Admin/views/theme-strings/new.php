@@ -28,9 +28,12 @@
     <div class="field">
         <label class="field__label" for="context"><?= __('theme_strings.field_context') ?></label>
         <div class="field__control">
-            <input class="input" type="text" name="context" id="context" value="<?= e($values['context']) ?>">
+            <input class="input" type="text" name="context" id="context" maxlength="255" value="<?= e($values['context']) ?>">
         </div>
         <p class="field__help"><?= __('theme_strings.context_help') ?></p>
+        <?php if (!empty($errors['context'])): ?>
+            <p class="field__help" style="color:var(--danger)"><?= e($errors['context']) ?></p>
+        <?php endif; ?>
     </div>
 
     <div class="form-actions">

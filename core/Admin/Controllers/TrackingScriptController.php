@@ -7,6 +7,7 @@ namespace Velk\Admin\Controllers;
 use Velk\Models\TrackingScript;
 use Velk\Request;
 use Velk\Response;
+use Velk\Services\TextRules;
 
 /**
  * CRUD dos scripts de rastreamento em /admin/scripts.
@@ -139,6 +140,7 @@ final class TrackingScriptController extends Controller
             if (trim($values['code']) === '') {
                 $errors['code'] = __('scripts.error_code_required');
             }
+            $errors += self::tooLong($values, ['label' => 191, 'code' => TextRules::TEXT_BYTES]);
             if (!in_array($values['location'], TrackingScript::LOCATIONS, true)) {
                 $errors['location'] = __('scripts.error_invalid_location');
             }

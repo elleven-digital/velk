@@ -120,6 +120,7 @@ final class UserController extends Controller
             if ($values['name'] === '') {
                 $errors['name'] = __('users.error_name_required');
             }
+            $errors += self::tooLong($values, ['name' => 255]);
             if ($values['email'] === '' || !filter_var($values['email'], FILTER_VALIDATE_EMAIL)) {
                 $errors['email'] = __('auth.invalid_email');
             }

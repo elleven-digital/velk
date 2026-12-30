@@ -8,6 +8,7 @@ use Velk\Models\Language;
 use Velk\Models\ThemeString;
 use Velk\Request;
 use Velk\Response;
+use Velk\Services\TextRules;
 
 /**
  * Manage the catalog of translatable strings used by `t()` calls in
@@ -121,6 +122,7 @@ final class ThemeStringController extends Controller
             if ($values['original'] === '') {
                 $errors['original'] = __('theme_strings.error_text_required');
             }
+            $errors += self::tooLong($values, ['original' => TextRules::TEXT_BYTES, 'context' => 255]);
 
             if ($errors === []) {
                 ThemeString::register($values['original'], $values['context'] !== '' ? $values['context'] : null);

@@ -76,7 +76,8 @@ final class LanguageController extends Controller
             $values['label']      = trim((string) ($request->post['label'] ?? ''));
             $rawPrefix            = trim((string) ($request->post['url_prefix'] ?? ''));
             $values['url_prefix'] = $rawPrefix === '' ? '' : '/' . trim($rawPrefix, '/');
-            $values['sort_order'] = (string) ((int) ($request->post['sort_order'] ?? 0));
+            // Dentro do alcance da coluna INT.
+            $values['sort_order'] = (string) max(-2147483648, min(2147483647, (int) ($request->post['sort_order'] ?? 0)));
             $values['enabled']    = !empty($request->post['enabled']);
 
             // Language code: lowercase alphanumerics with optional region
@@ -94,6 +95,7 @@ final class LanguageController extends Controller
             if ($values['url_prefix'] !== '' && !preg_match('#^/[a-z0-9\-]+$#', $values['url_prefix'])) {
                 $errors['url_prefix'] = __('languages.error_invalid_prefix');
             }
+            $errors += self::tooLong($values, ['label' => 100, 'url_prefix' => 20]);
             // Uniqueness checks
             if (!isset($errors['code'])) {
                 $clash = Language::find($values['code']);

@@ -7,6 +7,7 @@ namespace Velk\Admin\Controllers;
 use Velk\App;
 use Velk\Request;
 use Velk\Response;
+use Velk\Services\TextRules;
 use Velk\View;
 
 abstract class Controller
@@ -180,6 +181,27 @@ abstract class Controller
             return Response::redirect(admin_url(''));
         }
         return null;
+    }
+
+    /**
+     * O aviso de cada valor maior que a coluna dele. O MySQL recusa a
+     * gravação, e sem isto a pessoa cai numa página de erro e perde o que
+     * digitou.
+     *
+     * @param array<string, mixed> $values
+     * @param array<string, int> $limits campo => caracteres, ou TextRules::TEXT_BYTES
+     * @return array<string, string>
+     */
+    protected static function tooLong(array $values, array $limits): array
+    {
+        $errors = [];
+        foreach ($limits as $field => $max) {
+            $value = (string) $values[$field];
+            if (($max === TextRules::TEXT_BYTES ? strlen($value) : mb_strlen($value)) > $max) {
+                $errors[$field] = __('validation.too_long', ['max' => $max]);
+            }
+        }
+        return $errors;
     }
 
     /**

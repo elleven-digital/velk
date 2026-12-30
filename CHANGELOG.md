@@ -79,10 +79,12 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   page** (`/api` belongs to the API).
 - **Over-long text is a validation error instead of a database error:**
   title, name, slug and template longer than 255 characters (a page slug 200,
-  a page template 100) and a media alt longer than 500. Only the failure
-  changes — MySQL strict already refused those values; now the screen shows a
-  field error instead of failing to save. A non-string value in those fields
-  (only reachable by a tampered post) is a validation error too.
+  a page template 100), a media alt longer than 500, a language prefix longer
+  than 20, a script or conversion code over 64 KB, and the names in the user,
+  member, language and form screens. Only the failure changes — MySQL strict
+  already refused those values; now the screen says what the limit is instead
+  of failing to save. A non-string value in those fields (only reachable by a
+  tampered post) is a validation error too.
 - **Ties in list order are now deterministic:** custom pages by title, then
   key; terms (without `manual_order`) by name, then id; form submissions by
   date, then id, newest first; items (without `manual_order`) in the panel

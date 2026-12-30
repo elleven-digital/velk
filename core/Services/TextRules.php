@@ -14,6 +14,9 @@ final class TextRules
     /** Tamanho das colunas VARCHAR(255): title, name, slug, template. */
     public const MAX = 255;
 
+    /** Tamanho de uma coluna TEXT, que o MySQL conta em bytes, não em letras. */
+    public const TEXT_BYTES = 65535;
+
     /**
      * O valor como texto aparado (null vale ''). Lança ValidationException
      * com a chave `$key` se não for texto ou passar de `$max` caracteres.
