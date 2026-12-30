@@ -358,6 +358,7 @@ return [
     'media.error_save'                   => 'Não foi possível salvar o arquivo.',
     'media.error_svg'                    => 'SVG inválido ou contém conteúdo não permitido (script, eventos, URIs javascript:).',
     'media.error_size'                   => 'Arquivo excede o tamanho máximo permitido.',
+    'media.error_empty'                  => 'O arquivo está vazio.',
     'media.error_partial'                => 'Upload incompleto.',
     'media.error_no_tmp'                 => 'Diretório temporário não encontrado no servidor.',
     'media.error_extension'              => 'Upload bloqueado por extensão PHP.',

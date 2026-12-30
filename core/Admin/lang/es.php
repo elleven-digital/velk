@@ -358,6 +358,7 @@ return [
     'media.error_save'                   => 'No se pudo guardar el archivo.',
     'media.error_svg'                    => 'SVG no válido o con contenido no permitido (scripts, eventos, direcciones javascript:).',
     'media.error_size'                   => 'El archivo supera el tamaño que permite el servidor.',
+    'media.error_empty'                  => 'El archivo está vacío.',
     'media.error_partial'                => 'La subida se interrumpió.',
     'media.error_no_tmp'                 => 'El servidor no tiene carpeta temporal para las subidas.',
     'media.error_extension'              => 'Una extensión de PHP bloqueó la subida.',

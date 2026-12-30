@@ -77,9 +77,9 @@ test('aviso de contato: um campo de arquivo no assunto vira o nome do arquivo', 
 
 test('mídia: o erro do envio sai no idioma de quem está no painel', function () {
     foreach ([
-        'pt' => ['Upload incompleto.', 'Arquivo muito grande (máximo 25 MB para documentos).', 'Tipo de arquivo não permitido.'],
-        'en' => ['The upload was interrupted.', 'File too large (maximum 25 MB for documents).', 'File type not allowed.'],
-        'es' => ['La subida se interrumpió.', 'Archivo demasiado grande (máximo 25 MB para documentos).', 'Tipo de archivo no permitido.'],
+        'pt' => ['Upload incompleto.', 'O arquivo está vazio.', 'Arquivo muito grande (máximo 25 MB para documentos).', 'Tipo de arquivo não permitido.'],
+        'en' => ['The upload was interrupted.', 'The file is empty.', 'File too large (maximum 25 MB for documents).', 'File type not allowed.'],
+        'es' => ['La subida se interrumpió.', 'El archivo está vacío.', 'Archivo demasiado grande (máximo 25 MB para documentos).', 'Tipo de archivo no permitido.'],
     ] as $panel => $expected) {
         txl_boot('pt-BR', $panel);
         $pdf = tempnam(sys_get_temp_dir(), 'txl');
@@ -89,13 +89,14 @@ test('mídia: o erro do envio sai no idioma de quem está no painel', function (
         $seen = [];
         foreach ([
             ['error' => UPLOAD_ERR_PARTIAL],
+            ['error' => UPLOAD_ERR_OK, 'size' => 0, 'tmp_name' => $pdf, 'name' => 'a.pdf'],
             ['error' => UPLOAD_ERR_OK, 'size' => 26 * 1024 * 1024, 'tmp_name' => $pdf, 'name' => 'a.pdf'],
             ['error' => UPLOAD_ERR_OK, 'size' => 8, 'tmp_name' => $odd, 'name' => 'a.bin'],
         ] as $i => $file) {
             try {
                 (new MediaService())->upload($file);
             } catch (RuntimeException $e) {
-                $seen[] = $i === 2 ? substr($e->getMessage(), 0, strlen($expected[2])) : $e->getMessage();
+                $seen[] = $i === 3 ? substr($e->getMessage(), 0, strlen($expected[3])) : $e->getMessage();
             }
         }
         unlink($pdf);

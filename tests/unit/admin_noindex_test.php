@@ -63,3 +63,10 @@ test('admin: o robots.txt de exemplo não cita o caminho do admin', function () 
     $src = (string) file_get_contents(dirname(__DIR__, 2) . '/robots.txt.example');
     check(!str_contains($src, '/admin'), 'o robots.txt é público: citar o admin entrega o caminho');
 });
+
+test('robots.txt de exemplo: não anuncia o sitemap de um domínio que não é o do site', function () {
+    // É copiado como está em toda instalação: o que ninguém editar vai ao ar.
+    $src = (string) file_get_contents(dirname(__DIR__, 2) . '/robots.txt.example');
+    check(!preg_match('/^\s*Sitemap:/mi', $src), 'a linha do sitemap sai comentada, até alguém pôr o domínio');
+    check(!str_contains($src, 'public/robots.txt'), 'o robots.txt fica na raiz do projeto');
+});

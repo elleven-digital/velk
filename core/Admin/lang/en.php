@@ -358,6 +358,7 @@ return [
     'media.error_save'                   => 'The file could not be saved.',
     'media.error_svg'                    => 'Invalid SVG, or one with content that is not allowed (scripts, events, javascript: addresses).',
     'media.error_size'                   => 'The file is larger than the server allows.',
+    'media.error_empty'                  => 'The file is empty.',
     'media.error_partial'                => 'The upload was interrupted.',
     'media.error_no_tmp'                 => 'The server has no temporary folder for uploads.',
     'media.error_extension'              => 'The upload was blocked by a PHP extension.',

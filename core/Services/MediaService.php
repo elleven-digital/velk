@@ -58,7 +58,7 @@ final class MediaService
 
         $size = (int) ($uploaded['size'] ?? 0);
         if ($size <= 0) {
-            throw new \RuntimeException('Arquivo vazio.');
+            throw new \RuntimeException(__raw('media.error_empty'));
         }
 
         $tmp = (string) ($uploaded['tmp_name'] ?? '');
