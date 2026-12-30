@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 use Velk\RichtextSanitizer;
 
+require_once dirname(__DIR__, 2) . '/core/helpers.php';
+
 /**
  * Limpeza do richtext que chega pela API. O que o editor produz passa igual.
  */

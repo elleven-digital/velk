@@ -18,6 +18,9 @@ use Velk\FieldRenderer as FR;
  * pior que um campo a mais na tela, e o schema:validate acusa antes.
  */
 
+require_once dirname(__DIR__, 2) . '/core/helpers.php';
+require_once dirname(__DIR__) . '/fixtures/block_boot.php';
+
 if (!function_exists('si_defs')) {
     function si_defs(): array
     {
@@ -78,6 +81,7 @@ test('condição malformada deixa VISÍVEL, nunca escondido', function () {
 });
 
 test('escondido perde o required; visível recupera', function () {
+    blkb_boot([]); // o campo é desenhado com os textos do painel
     // O ponto: `required` invisível trava o submit sem nada na tela.
     $off = FR::renderFields(si_defs(), ['tem_cta' => false]);
     check(preg_match('/data-show-if=[^>]*hidden/', $off) === 1, 'deveria vir hidden');
@@ -92,6 +96,7 @@ test('escondido perde o required; visível recupera', function () {
 });
 
 test('a condição viaja pro JS no atributo', function () {
+    blkb_boot([]);
     $html = FR::renderFields(si_defs(), ['tem_cta' => false]);
     check(str_contains($html, 'data-show-if='), 'faltou data-show-if');
     // Aspas do JSON escapadas — senão fecham o atributo.

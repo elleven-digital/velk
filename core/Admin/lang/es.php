@@ -268,6 +268,8 @@ return [
     'pages.error_slug_used_by_type'     => "El slug '{slug}' ya está en uso por el tipo de contenido '{type}'.",
     'pages.error_slug_used_by_taxonomy' => "El slug '{slug}' ya está en uso por la taxonomía '{tax}'.",
     'pages.error_slug_reserved_api'     => "El slug 'api' en la raíz está reservado: la dirección /api pertenece a la API REST del sitio.",
+    'pages.error_slug_reserved'         => "El slug '{slug}' está reservado en la raíz del sitio: la dirección /{slug} pertenece al sistema.",
+    'pages.error_slug_used_by_language' => "El slug '{slug}' ya es el prefijo del idioma {lang}.",
     'pages.error_invalid_parent'        => 'Página superior inválida (no encontrada).',
     'pages.error_self_parent'           => 'Una página no puede ser superior de sí misma.',
     'pages.error_parent_cycle'          => 'La página superior no puede ser subpágina de sí misma (esto crearía un ciclo).',
@@ -665,6 +667,7 @@ return [
     'languages.error_invalid_prefix' => 'Prefijo inválido. Usa un formato como "/en", "/es", etc.',
     'languages.error_code_taken'   => "El idioma '{code}' ya está registrado.",
     'languages.error_prefix_taken' => "El prefijo '{prefix}' ya está en uso por '{code}'.",
+    'languages.error_prefix_reserved' => 'La dirección {prefix} ya es de otra parte del sitio. Elige otro prefijo.',
     'languages.flash_saved'   => 'Idioma guardado.',
     'languages.flash_deleted' => 'Idioma eliminado.',
 

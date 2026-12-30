@@ -8,6 +8,9 @@ use Velk\App;
 
 final class User
 {
+    /** As funções que existem; o que muda entre elas está em isAdmin(). */
+    public const ROLES = ['admin', 'editor'];
+
     public int $id;
     public string $email;
     public string $name;

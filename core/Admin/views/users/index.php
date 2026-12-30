@@ -42,7 +42,7 @@
                         </div>
                     </td>
                     <td class="muted"><?= e($u->email) ?></td>
-                    <td class="muted"><?= e($u->role) ?></td>
+                    <td class="muted"><?= $u->isAdmin() ? __('users.role_admin') : __('users.role_editor') ?></td>
                     <td class="muted"><?= e(date('d/m/Y', strtotime($u->createdAt))) ?></td>
                     <td class="table__actions">
                         <a class="button button--small button--ghost" href="<?= e(admin_url('users/' . $u->id)) ?>"><?= __('common.edit') ?></a>

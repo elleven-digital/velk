@@ -79,7 +79,7 @@ $currentLocale = $values['locale'] ?? '';
                 <div class="field__control">
                     <select class="input input--select" name="role" id="role">
                         <option value="admin" <?= $values['role'] === 'admin' ? 'selected' : '' ?>><?= __('users.role_admin') ?></option>
-                        <option value="editor" <?= $values['role'] === 'editor' ? 'selected' : '' ?>><?= __('users.role_editor') ?></option>
+                        <option value="editor" <?= $values['role'] !== 'admin' ? 'selected' : '' ?>><?= __('users.role_editor') ?></option>
                     </select>
                 </div>
                 <p class="field__help"><?= __('users.role_help', ['admin' => __('users.role_admin'), 'editor' => __('users.role_editor')]) ?></p>

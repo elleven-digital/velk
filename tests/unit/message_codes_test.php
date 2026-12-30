@@ -5,6 +5,8 @@ declare(strict_types=1);
 use Velk\PublicFormController;
 use Velk\Services\FormUploadException;
 
+require_once dirname(__DIR__, 2) . '/core/helpers.php';
+
 /**
  * v3.7.1 (message codes): o engine devolve CÓDIGO, não frase.
  *

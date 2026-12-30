@@ -268,6 +268,8 @@ return [
     'pages.error_slug_used_by_type'     => "Slug '{slug}' is already used by the content type '{type}'.",
     'pages.error_slug_used_by_taxonomy' => "Slug '{slug}' is already used by the taxonomy '{tax}'.",
     'pages.error_slug_reserved_api'     => "The slug 'api' at the root is reserved: the /api address belongs to the site's REST API.",
+    'pages.error_slug_reserved'         => "Slug '{slug}' is reserved at the root of the site: the /{slug} address belongs to the system.",
+    'pages.error_slug_used_by_language' => "Slug '{slug}' is already the prefix of the language {lang}.",
     'pages.error_invalid_parent'        => 'Invalid parent page (not found).',
     'pages.error_self_parent'           => 'A page cannot be its own parent.',
     'pages.error_parent_cycle'          => 'The parent page cannot be a subpage of itself (this would create a cycle).',
@@ -665,6 +667,7 @@ return [
     'languages.error_invalid_prefix' => 'Invalid prefix. Use a format like "/en", "/es", etc.',
     'languages.error_code_taken'   => "Language '{code}' already registered.",
     'languages.error_prefix_taken' => "Prefix '{prefix}' already used by '{code}'.",
+    'languages.error_prefix_reserved' => 'The {prefix} address already belongs to another part of the site. Choose another prefix.',
     'languages.flash_saved'   => 'Language saved.',
     'languages.flash_deleted' => 'Language deleted.',
 

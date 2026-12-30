@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 use Velk\FieldRenderer;
 
+require_once dirname(__DIR__, 2) . '/core/helpers.php';
+
 /**
  * v3.7.4: `required` não sai nos painéis de tradução.
  *

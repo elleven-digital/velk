@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 use Velk\FieldRenderer;
 
+require_once dirname(__DIR__, 2) . '/core/helpers.php';
+
 /**
  * Estrutura do campo `link`.
  *

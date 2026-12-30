@@ -6,7 +6,9 @@ namespace Velk\Services;
 
 use Velk\Admin\SlugConflicts;
 use Velk\App;
+use Velk\Models\Language;
 use Velk\Models\Page;
+use Velk\RootAddress;
 
 /**
  * A regra de gravação de página, a mesma para o painel e para a API: o
@@ -336,9 +338,9 @@ final class PageService
             }
         }
 
-        // 3. Na raiz, o slug não pode colidir com o prefixo de um tipo ou
-        //    taxonomia (dividem o primeiro segmento da URL) nem, com a API
-        //    ligada, com /api.
+        // 3. Na raiz, o primeiro segmento da URL é dividido com os tipos, as
+        //    taxonomias, o motor (`/api` só com a API ligada), as pastas do
+        //    projeto e os prefixos de idioma.
         if ($parentKey === '') {
             foreach ($config->itemTypes() as $type => $def) {
                 if (trim((string) ($def['slug'] ?? $type), '/') === $slug) {
@@ -352,6 +354,13 @@ final class PageService
             }
             if ($slug === 'api' && $config->isApiEnabled()) {
                 return __('pages.error_slug_reserved_api');
+            }
+            if (RootAddress::isSystem($slug, $config)) {
+                return __('pages.error_slug_reserved', ['slug' => $slug]);
+            }
+            $language = $config->isI18nEnabled() ? Language::findByPrefix('/' . $slug) : null;
+            if ($language !== null) {
+                return __('pages.error_slug_used_by_language', ['slug' => $slug, 'lang' => $language->label]);
             }
         }
 

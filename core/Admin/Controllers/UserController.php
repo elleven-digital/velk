@@ -98,7 +98,8 @@ final class UserController extends Controller
             // editing someone else. On self-edit we ignore the input
             // entirely and keep whatever the DB has.
             if (!$isSelf) {
-                $values['role'] = (string) ($request->post['role'] ?? 'admin');
+                $role = $request->post['role'] ?? null;
+                $values['role'] = in_array($role, User::ROLES, true) ? $role : 'editor';
             }
             // Unlike role, the 2FA toggle IS accepted on self-edit —
             // it's a security setting on one's own account, and an

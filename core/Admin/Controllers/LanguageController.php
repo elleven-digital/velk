@@ -7,6 +7,7 @@ namespace Velk\Admin\Controllers;
 use Velk\Models\Language;
 use Velk\Request;
 use Velk\Response;
+use Velk\RootAddress;
 
 /**
  * Admin CRUD for additional (non-default) site languages. The default
@@ -104,6 +105,17 @@ final class LanguageController extends Controller
                 $clash = Language::findByPrefix($values['url_prefix']);
                 if ($clash !== null && ($language === null || $clash->code !== $language->code)) {
                     $errors['url_prefix'] = __('languages.error_prefix_taken', ['prefix' => $values['url_prefix'], 'code' => $clash->code]);
+                }
+            }
+            // Um prefixo igual a outro endereço esconderia essa parte do site
+            // ("/blog" levaria todos os posts a 404). `api` fica de fora
+            // mesmo com a API desligada, para poder ser ligada depois.
+            if (!isset($errors['url_prefix']) && $values['url_prefix'] !== '' && $values['url_prefix'] !== $language?->urlPrefix) {
+                $segment = substr($values['url_prefix'], 1);
+                if ($segment === 'api'
+                    || RootAddress::isSystem($segment, $this->app->config)
+                    || RootAddress::isContent($segment, $this->app->config)) {
+                    $errors['url_prefix'] = __('languages.error_prefix_reserved', ['prefix' => $values['url_prefix']]);
                 }
             }
 
