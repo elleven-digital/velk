@@ -7,7 +7,8 @@ namespace Velk;
 /**
  * Lançada no boot quando o site está aplicando migrations pendentes
  * (mode 'updating') ou quando uma migration falhou e o auto-migrate está
- * travado (mode 'failed'). O `index.php` captura e renderiza Maintenance.
+ * travado (mode 'failed'), e quando um site já instalado não consegue conectar
+ * no banco (mode 'unavailable'). O `index.php` captura e renderiza Maintenance.
  */
 final class MaintenanceException extends \RuntimeException
 {

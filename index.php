@@ -18,8 +18,11 @@ try {
     header('Cache-Control: no-store');
     if ($e->mode === 'updating') {
         header('Retry-After: 3');
+    } elseif ($e->mode === 'unavailable') {
+        header('Retry-After: 10');
     }
-    echo Velk\Maintenance::render($e->mode);
+    $detail = Velk\Env::get('APP_DEBUG', false) ? (string) $e->getPrevious()?->getMessage() : '';
+    echo Velk\Maintenance::render($e->mode, $detail);
 } catch (\Throwable $e) {
     // Last-resort net: anything not already handled above (a PDO error
     // mid-request, a TypeError in a theme template, ...) lands here

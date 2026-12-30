@@ -84,7 +84,7 @@ final class App
         if (!$this->config->themeInstalled() && PHP_SAPI !== 'cli') {
             throw new SetupException(
                 'No theme installed at theme/. Install a theme to provide site.json.',
-                Installer::diagnose($dbConfig, $this->config->rootPath())
+                Installer::diagnose($this->tryDatabase($dbConfig), $this->config->rootPath())
             );
         }
 
@@ -94,20 +94,14 @@ final class App
         } catch (\PDOException $e) {
             if (!Installer::isUnknownDatabaseError($e)) {
                 error_log('[Velk] DB connect failed: ' . $e->getMessage());
-                throw new SetupException(
-                    $this->dbErrorMessage('Cannot connect to database.', $e),
-                    Installer::diagnose($dbConfig, $this->config->rootPath())
-                );
+                throw $this->connectionFailure('Cannot connect to database.', $e);
             }
             try {
                 Installer::ensureDatabase($dbConfig);
                 $this->db = new Database($dbConfig);
             } catch (\Throwable $e2) {
                 error_log('[Velk] DB create failed: ' . $e2->getMessage());
-                throw new SetupException(
-                    $this->dbErrorMessage('Database does not exist and could not be created.', $e2),
-                    Installer::diagnose($dbConfig, $this->config->rootPath())
-                );
+                throw $this->connectionFailure('Database does not exist and could not be created.', $e2);
             }
         }
 
@@ -141,15 +135,19 @@ final class App
                     error_log('[Velk] Auto-install failed: ' . $e->getMessage());
                     throw new SetupException(
                         $this->dbErrorMessage('Database setup failed.', $e),
-                        Installer::diagnose($dbConfig, $this->config->rootPath())
+                        Installer::diagnose($this->db, $this->config->rootPath())
                     );
                 }
             } elseif (PHP_SAPI !== 'cli') {
                 throw new SetupException(
                     'Setup required — schema or initial user missing.',
-                    Installer::diagnose($dbConfig, $this->config->rootPath())
+                    Installer::diagnose($this->db, $this->config->rootPath())
                 );
             }
+        }
+
+        if (PHP_SAPI !== 'cli') {
+            Installer::rememberInstalled($this->config->rootPath());
         }
 
         // Step 3 — aplica migrations PENDENTES no boot web (sites já instalados).
@@ -223,6 +221,33 @@ final class App
         // (nenhuma página do tema sombreia o link do e-mail).
         RegistrationController::registerRoutes($this->router);
         FrontRouter::register($this->router, $this->config);
+    }
+
+    /**
+     * O que mostrar quando não deu para conectar. A tela de instalação é só
+     * para quem ainda está instalando: num site que já rodou, ou quando a
+     * recusa é por excesso de conexões, o visitante vê "indisponível" e o
+     * erro fica no log. O CLI recebe sempre a SetupException — quem lê é o
+     * operador.
+     */
+    private function connectionFailure(string $generic, \Throwable $e): \RuntimeException
+    {
+        $rootPath = $this->config->rootPath();
+        $busy = $e instanceof \PDOException && Database::isConnectionLimit($e);
+        if (PHP_SAPI !== 'cli' && ($busy || Installer::wasInstalled($rootPath))) {
+            return new MaintenanceException('unavailable', $e);
+        }
+        return new SetupException($this->dbErrorMessage($generic, $e), Installer::diagnose(null, $rootPath));
+    }
+
+    /** Conexão só para a lista da tela de instalação; falhar é uma resposta. */
+    private function tryDatabase(array $dbConfig): ?Database
+    {
+        try {
+            return new Database($dbConfig);
+        } catch (\PDOException) {
+            return null;
+        }
     }
 
     /**

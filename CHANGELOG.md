@@ -19,6 +19,17 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   The engine now answers `/uploads/...` before connecting, so the upgrade
   alone fixes sites already running. Path check, `Range` and the SVG
   `sandbox` policy are the same.
+- **A connection refused for excess is tried again** up to three times, with
+  a short random wait (2 seconds at most in total), instead of failing on
+  the first refusal. Wrong password, host or database still fail at once.
+- **Visitors of a running site no longer see "Setup required".** When the
+  database can't be reached they get a plain "Site temporariamente
+  indisponível" (503 with `Retry-After`); the error goes to the PHP log, and
+  to the page with `APP_DEBUG=true`. The setup screen is for sites not
+  installed yet. The engine tells them apart by `storage/cache/installed`,
+  written on the first page served after the upgrade.
+- **The setup screen no longer opens a second connection** to find out what
+  is missing.
 - **`nginx.conf.example` served no uploaded image.** The static-assets block
   caught `/uploads/*.png` (and the other image types) and looked for it
   outside `storage/`: 404.

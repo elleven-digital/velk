@@ -6,22 +6,25 @@ namespace Velk;
 
 /**
  * Página HTML standalone (sem tema/admin, que podem estar quebrados durante
- * um upgrade) pros estados de manutenção do auto-migrate. A página de falha é
- * DELIBERADAMENTE genérica — detalhe do erro vive no log/flag, nunca aqui.
+ * um upgrade) pros estados de manutenção do auto-migrate e pro banco fora do
+ * ar. É DELIBERADAMENTE genérica — detalhe do erro vive no log/flag; só entra
+ * aqui o `$detail` que o index.php passa com APP_DEBUG ligado.
  */
 final class Maintenance
 {
-    public static function render(string $mode): string
+    public static function render(string $mode, string $detail = ''): string
     {
         $updating = $mode === 'updating';
-        $title = $updating ? 'Atualizando…' : 'Atualização falhou';
-        $body = $updating
-            ? 'Estamos finalizando uma atualização do site. Recarregue em instantes.'
-            : 'Não foi possível concluir a atualização. Tente novamente em instantes.';
+        [$title, $body] = match ($mode) {
+            'updating' => ['Atualizando…', 'Estamos finalizando uma atualização do site. Recarregue em instantes.'],
+            'unavailable' => ['Site temporariamente indisponível', 'Tente novamente em instantes.'],
+            default => ['Atualização falhou', 'Não foi possível concluir a atualização. Tente novamente em instantes.'],
+        };
         $refresh = $updating ? '<meta http-equiv="refresh" content="3">' : '';
 
         $t = htmlspecialchars($title, ENT_QUOTES, 'UTF-8');
         $b = htmlspecialchars($body, ENT_QUOTES, 'UTF-8');
+        $d = $detail === '' ? '' : '<p>' . htmlspecialchars($detail, ENT_QUOTES, 'UTF-8') . '</p>';
 
         return <<<HTML
 <!DOCTYPE html>
@@ -45,6 +48,7 @@ final class Maintenance
   <div class="card">
     <h1>{$t}</h1>
     <p>{$b}</p>
+    {$d}
   </div>
 </body>
 </html>

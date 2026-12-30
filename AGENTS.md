@@ -819,6 +819,12 @@ An installed Velk site automatically applies pending migrations on the first web
 
 Concurrent requests are serialized with a native MySQL `GET_LOCK` so only one request runs the migration at a time.
 
+**When the database can't be reached**, a site that has already run shows
+"Site temporariamente indisponível" (503, `Retry-After`), never the setup
+screen; the error goes to the PHP log, and to the page with `APP_DEBUG=true`.
+"Has already run" is the file `storage/cache/installed`, written on the first
+good boot: delete it to see the setup screen again.
+
 **`AUTO_MIGRATE`** (`.env`) — enabled by default; set `AUTO_MIGRATE=false` to disable and manage migrations manually via `bin/velk migrate`.
 
 **What the visitor may see during an upgrade:**
@@ -847,6 +853,9 @@ that prefix.
   `App::register()` **before the database, the session and
   `theme/functions.php`**. Keep it that way: shared hosts cap new MySQL
   connections per second, and a page asks for dozens of images at once.
+  For the same reason `Database` retries only a refusal for excess of
+  connections (`Database::isConnectionLimit()`), and nothing in the boot
+  opens a second one.
 - `/theme/...` → theme assets (CSS, JS, images)
 - `POST /forms/{id}` → form submit; `GET /registration/{64-hex token}` and
   `POST /registration` → registration link and buttons. Only these are taken:

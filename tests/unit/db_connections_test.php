@@ -88,7 +88,7 @@ if (!function_exists('uwd_port')) {
             if (is_resource($c)) {
                 fclose($c);
             }
-            $fn($port, $mysql);
+            $fn($port, $mysql, $root);
         } finally {
             proc_terminate($proc, 9);
             proc_close($proc);
@@ -158,5 +158,62 @@ test('controle: uma página, e um POST em /uploads/, seguem pelo boot completo',
     uwd_with_site(function (int $port, mixed $mysql): void {
         uwd_request($port, '/uploads/a.png', 'POST');
         check(uwd_connections($mysql) > 0, 'o POST deveria seguir pelo boot completo');
+    });
+});
+
+if (!function_exists('uwd_page_with_error')) {
+    /**
+     * Pede a home com o "MySQL" recusando toda conexão com o erro dado.
+     *
+     * @return array{response:string, connections:int}
+     */
+    function uwd_page_with_error(int $port, mixed $mysql, int $code, string $message): array
+    {
+        $payload = "\xff" . pack('v', $code) . $message;
+        $packet = substr(pack('V', strlen($payload)), 0, 3) . "\0" . $payload;
+        $http = fsockopen('127.0.0.1', $port);
+        fwrite($http, "GET / HTTP/1.0\r\nHost: site.test\r\n\r\n");
+        stream_set_blocking($http, false);
+        $response = '';
+        $connections = 0;
+        $deadline = microtime(true) + 6;
+        while (!feof($http) && microtime(true) < $deadline) {
+            $read = [$http, $mysql];
+            $w = $x = null;
+            stream_select($read, $w, $x, 1);
+            if (in_array($mysql, $read, true) && ($c = @stream_socket_accept($mysql, 0)) !== false) {
+                fwrite($c, $packet);
+                fclose($c);
+                $connections++;
+            }
+            $response .= (string) fread($http, 65536);
+        }
+        fclose($http);
+        return ['response' => $response, 'connections' => $connections];
+    }
+}
+
+test('banco lotado: tenta de novo e mostra "indisponível", nunca a instalação', function () {
+    uwd_with_site(function (int $port, mixed $mysql): void {
+        $r = uwd_page_with_error($port, $mysql, 1040, 'Too many connections');
+        check(str_contains($r['response'], ' 503 '), 'status 503');
+        check(str_contains($r['response'], 'Retry-After: 10'), 'Retry-After');
+        check(str_contains($r['response'], 'Site temporariamente indisponível'), 'página');
+        check(!str_contains($r['response'], 'Too many'), 'o erro não vai para o visitante');
+        check_same(4, $r['connections'], 'conexões');
+    });
+});
+
+test('erro de senha: instalação no site novo, "indisponível" no já instalado, com uma conexão só', function () {
+    uwd_with_site(function (int $port, mixed $mysql, string $root): void {
+        $r = uwd_page_with_error($port, $mysql, 1045, 'Access denied');
+        check(str_contains($r['response'], 'Setup required'), 'site novo vê a instalação');
+        check_same(1, $r['connections'], 'conexões no site novo');
+
+        mkdir($root . '/storage/cache');
+        touch($root . '/storage/cache/installed');
+        $r = uwd_page_with_error($port, $mysql, 1045, 'Access denied');
+        check(str_contains($r['response'], 'Site temporariamente indisponível'), 'site instalado');
+        check_same(1, $r['connections'], 'conexões no site instalado');
     });
 });

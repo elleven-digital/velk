@@ -22,7 +22,7 @@ final class Database
             $config['charset'] ?? 'utf8mb4',
         );
 
-        $this->pdo = new PDO(
+        $this->pdo = self::retry(fn(): PDO => new PDO(
             $dsn,
             $config['username'],
             $config['password'],
@@ -31,7 +31,53 @@ final class Database
                 PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
                 PDO::ATTR_EMULATE_PREPARES => false,
             ]
-        );
+        ));
+    }
+
+    /**
+     * Esperas antes de cada nova tentativa, em ms [mínimo, máximo]. O sorteio
+     * espalha as requisições recusadas juntas, que senão voltariam juntas; a
+     * soma passa de 1 s, a janela do limite da Hostinger, e não de 2 s.
+     */
+    private const RETRY_WAITS = [[150, 400], [350, 700], [550, 900]];
+
+    /**
+     * Conecta, insistindo só quando a recusa é por excesso de conexões. Os
+     * outros erros (senha, host, banco que não existe) não mudam esperando.
+     *
+     * @param callable(): PDO $connect
+     * @param null|callable(int): void $sleep recebe ms; só os testes passam
+     */
+    public static function retry(callable $connect, ?callable $sleep = null): PDO
+    {
+        $sleep ??= static fn(int $ms) => usleep($ms * 1000);
+        foreach (self::RETRY_WAITS as [$min, $max]) {
+            try {
+                return $connect();
+            } catch (\PDOException $e) {
+                if (!self::isConnectionLimit($e)) {
+                    throw $e;
+                }
+                $sleep(random_int($min, $max));
+            }
+        }
+        return $connect();
+    }
+
+    /** A conexão foi recusada por excesso de conexões (e não por configuração)? */
+    public static function isConnectionLimit(\PDOException $e): bool
+    {
+        $code = (int) ($e->errorInfo[1] ?? $e->getCode());
+        $message = $e->getMessage();
+        return match ($code) {
+            // Too many connections; max_user_connections (global e da conta).
+            1040, 1203 => true,
+            // 1226 também cobre cotas por HORA, que não valem a espera.
+            1226 => str_contains($message, 'max_user_connections'),
+            // O limite por segundo da Hostinger corta no sistema, antes do MySQL.
+            2002 => str_contains($message, 'Operation not permitted'),
+            default => false,
+        };
     }
 
     public function pdo(): PDO
