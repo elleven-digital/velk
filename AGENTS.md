@@ -3238,6 +3238,12 @@ by every site on the server. So `Session` now sets, before `session_start()`
 `session.use_strict_mode` is on as well: only an id the server created opens a
 session, so a cookie planted in someone's browser is worth nothing.
 
+The cookie belongs to one install (`Session::forSite()`), because browsers
+don't tell ports or folders apart: in a subdirectory its path is the base
+path, and on a development host with a port (`localhost:8080`) the port goes
+into its name (`velk_session_8080`). Two sites on the same address keep their
+own logins.
+
 A folder that can't be created or written, `SESSION_PATH=` (empty), or a
 php.ini handler that isn't `files` (Redis, Memcached) keep the host's
 settings — never an error page. `storage/` is denied to the public by

@@ -32,7 +32,8 @@ final class Mailer
         // `noreply@example.com` came in older .env.example files: every
         // server refuses mail from there, so it counts as not set.
         if ($from === '' || self::extractDomain($from) === 'example.com') {
-            $from = str_contains($user, '@') ? $user : 'noreply@' . self::siteHost();
+            // Without the `www.`: the domain's SPF record doesn't cover it.
+            $from = str_contains($user, '@') ? $user : 'noreply@' . preg_replace('/^www\./i', '', self::siteHost());
         }
 
         return new self(

@@ -208,6 +208,9 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   sender's name came out broken.
 - **Links are `https` behind a proxy or CDN** that talks plain HTTP to the
   server.
+- **Two Velk sites on the same address keep their own logins.** Previews in
+  folders of one domain, or local sites on different ports, shared one cookie:
+  signing in to one signed you out of the other.
 - **`image_url()` with a file name keeps the base path** in a subdirectory
   install.
 - **Upload errors come in the panel's language.** Some were only in
@@ -297,7 +300,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   Current subscribers aren't touched.
 - **Scripts that call `item:create`** on a type with `templates` must send
   `template`. Older versions accept it too.
-- **Nobody is signed out by the upgrade.**
+- **Nobody is signed out by the upgrade,** except on a local address with a
+  port (`localhost:8080`), where the cookie has a new name.
 
 ## v3.11.0 - 2026-11-18
 

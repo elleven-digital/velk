@@ -105,7 +105,9 @@ final class App
             }
         }
 
-        $this->session = new Session($this->config->get('session'));
+        $this->session = PHP_SAPI === 'cli'
+            ? new Session($this->config->get('session'))
+            : Session::forSite($this->config->get('session'), $this->request, $this->basePath);
         $this->auth = new Auth(
             $this->db,
             $this->session,

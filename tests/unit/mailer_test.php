@@ -153,5 +153,6 @@ test('e-mail: sem SMTP_FROM, o endereço sai do site, sem a porta', function () 
 
     (new ReflectionProperty(Config::class, 'env'))->setValue($app->config, ['app' => ['url' => '']]);
     check_same('noreply@localhost', mlr_from_env([], ['HTTP_HOST' => 'localhost:8080'])->from);
+    check_same('noreply@site.test', mlr_from_env([], ['HTTP_HOST' => 'www.site.test'])->from, 'o SPF do domínio não vale para o www');
     check_same('noreply@localhost', mlr_from_env([], ['HTTP_HOST' => 'a b<c>'])->from, 'Host inventado');
 });

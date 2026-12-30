@@ -55,6 +55,33 @@ final class Session
         }
     }
 
+    /**
+     * A sessão deste site, com um cookie que só vale para ele. O navegador
+     * não separa cookies por porta nem por pasta: com um nome só e o caminho
+     * `/`, abrir outro Velk do mesmo endereço (`previas.exemplo.com/a` e
+     * `/b`, ou dois sites locais em portas diferentes) trocava o id guardado
+     * e derrubava o login deste.
+     *
+     * A porta entra no nome só em endereço de desenvolvimento: no ar, o nome
+     * é o do `.env`, que uma regra da CDN pode citar.
+     *
+     * @param array<string,mixed> $config o grupo `session` da configuração
+     */
+    public static function forSite(array $config, Request $request, string $basePath): self
+    {
+        // Numa hospedagem que entrega a pasta na raiz do domínio, o navegador
+        // não vê a subpasta e não devolveria um cookie preso a ela.
+        $path = (string) parse_url((string) ($request->server['REQUEST_URI'] ?? ''), PHP_URL_PATH);
+        if ($basePath !== '' && ($path === $basePath || str_starts_with($path, $basePath . '/'))) {
+            $config['cookie_path'] = $basePath;
+        }
+        if ($request->isLocalHost() && preg_match('/:(\d+)$/', (string) $request->server['HTTP_HOST'], $port) === 1) {
+            $config['name'] = ($config['name'] ?? 'velk_session') . '_' . $port[1];
+        }
+
+        return new self($config);
+    }
+
     /** A sessão foi realmente aberta nesta requisição? */
     public function started(): bool
     {
@@ -77,6 +104,12 @@ final class Session
     public function cookieName(): string
     {
         return (string) ($this->config['name'] ?? 'velk_session');
+    }
+
+    /** O caminho a que o cookie se limita: a subpasta da instalação, ou `/`. */
+    public function cookiePath(): string
+    {
+        return (string) ($this->config['cookie_path'] ?? '/');
     }
 
     /**
@@ -110,7 +143,7 @@ final class Session
             session_name($this->cookieName());
             session_set_cookie_params([
                 'lifetime' => (int) ($this->config['lifetime'] ?? 60 * 60 * 24 * 30),
-                'path' => '/',
+                'path' => $this->cookiePath(),
                 'httponly' => true,
                 'samesite' => 'Lax',
                 // Secure flag is conditional: only set on HTTPS requests.
@@ -156,7 +189,7 @@ final class Session
         }
         setcookie($name, (string) session_id(), [
             'expires' => time() + (int) ($this->config['lifetime'] ?? 60 * 60 * 24 * 30),
-            'path' => '/',
+            'path' => $this->cookiePath(),
             'httponly' => true,
             'samesite' => 'Lax',
             'secure' => Request::isHttps($_SERVER),
