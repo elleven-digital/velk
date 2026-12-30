@@ -69,15 +69,16 @@ final class ConfigTranslationController extends Controller
             $newSlugs = (array) ($request->post['slug'] ?? []);
             foreach ($languages as $lang) {
                 $value = trim((string) ($newSlugs[$lang->code] ?? ''));
+                $slugTranslations[$lang->code] = $value;
                 if ($value !== '' && !preg_match('/^[a-z0-9]+(?:-[a-z0-9]+)*$/', $value)) {
                     $errors['slug.' . $lang->code] = __('config_translations.error_invalid_slug');
-                    continue;
                 }
-                ConfigTranslation::set($configType, $configKey, 'slug', $lang->code, $value);
-                $slugTranslations[$lang->code] = $value;
             }
 
             if ($errors === []) {
+                foreach ($languages as $lang) {
+                    ConfigTranslation::set($configType, $configKey, 'slug', $lang->code, $slugTranslations[$lang->code]);
+                }
                 $this->app->session->flash('success', __('config_translations.flash_saved'));
                 // Redirect back to the listing page that brought the user here
                 $back = $configType === 'item_type'

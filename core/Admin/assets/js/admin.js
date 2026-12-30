@@ -1411,6 +1411,26 @@ const initConfirms = () => {
   });
 };
 
+// Clique duplo em "Criar" mandava o formulário duas vezes, e o painel gravava
+// dois itens. No documento, para rodar depois das regras de cada formulário: o
+// envio que elas cancelaram não conta. O prazo libera a tela de quem parou o
+// carregamento; `pageshow`, a de quem voltou no navegador.
+const SUBMIT_AGAIN_AFTER = 5000;
+const initSingleSubmit = () => {
+  document.addEventListener('submit', (e) => {
+    const form = e.target;
+    if (e.defaultPrevented || form.method !== 'post') return;
+    if (Date.now() - Number(form.dataset.sent || 0) < SUBMIT_AGAIN_AFTER) {
+      e.preventDefault();
+      return;
+    }
+    form.dataset.sent = String(Date.now());
+  });
+  window.addEventListener('pageshow', () => {
+    document.querySelectorAll('form[data-sent]').forEach((form) => { delete form.dataset.sent; });
+  });
+};
+
 // Auto-submit a select's parent <form> on change. Used for the table
 // toolbar filters (status, etc.) so changing a dropdown reloads the list
 // without a separate "Apply" button.
@@ -2925,6 +2945,7 @@ bootEach('[data-media-grid]', initPicker);
 boot(initBlockResult);
 boot(initSlugify);
 boot(initConfirms);
+boot(initSingleSubmit);
 boot(initAutosubmit);
 boot(initLangTabs);
 boot(initTranslationsTable);

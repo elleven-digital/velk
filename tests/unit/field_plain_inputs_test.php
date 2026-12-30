@@ -80,6 +80,7 @@ test('painel: os nomes param no tamanho da coluna, em vez de derrubar o salvar',
         ['members/edit.php', 'name', 255],
         ['languages/edit.php', 'label', 100],
         ['scripts/edit.php', 'label', 191],
+        ['forms/show.php', 'name', 255],
     ] as [$view, $name, $max]) {
         $source = (string) file_get_contents(dirname(__DIR__, 2) . '/core/Admin/views/' . $view);
         preg_match('/<input [^\n]*name="' . $name . '"[^\n]*/', $source, $m);

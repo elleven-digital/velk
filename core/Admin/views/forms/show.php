@@ -264,7 +264,7 @@ $pfConfirm = __('forms.delete_form_confirm', [
             <div class="field" style="flex:1">
                 <label class="field__label" for="name"><?= __('forms.field_name_optional') ?></label>
                 <div class="field__control">
-                    <input class="input" type="text" name="name" id="name" placeholder="<?= __('forms.name_placeholder') ?>">
+                    <input class="input" type="text" name="name" id="name" maxlength="255" placeholder="<?= __('forms.name_placeholder') ?>">
                 </div>
             </div>
             <div class="field form-row__action">

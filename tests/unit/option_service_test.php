@@ -65,3 +65,17 @@ test('OptionService: i18n desligado ignora as traduções', function () {
     OptionService::save('footer', ['tagline' => 'Olá'], ['en' => ['tagline' => 'Hello']]);
     check_same([], Option::getTranslations('footer'));
 });
+
+test('OptionService: se a tradução não grava, os valores também não ficam pela metade', function () {
+    $app = ops_boot();
+    OptionService::save('footer', ['tagline' => 'A'], ['en' => ['tagline' => 'Hello']]);
+    $app->db->query("CREATE TRIGGER quebra BEFORE UPDATE OF value_translations ON settings BEGIN SELECT RAISE(ABORT, 'caiu'); END");
+    $failed = false;
+    try {
+        OptionService::save('footer', ['tagline' => 'B'], ['en' => ['tagline' => 'Hi']]);
+    } catch (\PDOException) {
+        $failed = true;
+    }
+    Option::flushCache();
+    check_same([true, ['tagline' => 'A']], [$failed, Option::getGroup('footer')]);
+});
