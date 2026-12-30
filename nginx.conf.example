@@ -17,7 +17,7 @@ server {
     server_tokens off;
 
     # Block direct access to internal directories — engine code, env, secrets,
-    # raw uploads (uploads are served via the engine at /uploads/...).
+    # raw uploads (their public address is /uploads/..., below).
     location ~ ^/(core|config|migrations|storage|bin|vendor|node_modules)(/|$) { deny all; }
 
     # Block PHP files inside theme/ — templates are loaded via include only.
@@ -26,6 +26,46 @@ server {
     # Block dotfiles and config-like extensions everywhere
     location ~ /\.(?!well-known) { deny all; }
     location ~* \.(env|json|lock|md|log|ini|sql|bak|swp|orig|yaml|yml|toml|sh|example)$ { deny all; }
+
+    # A .php among the uploads (or `x.php.jpg`) is never run nor served.
+    location ~* ^/uploads/.*\.(php\d*|phtml|phps|phar)([./]|$) { return 404; }
+
+    # Uploads, straight from disk, without PHP. Must stay above the \.php$ and
+    # static-assets blocks: nginx uses the first regex that matches. Other
+    # types (audio, zip, Office files) fall through to the engine.
+    # `add_header` here replaces the server-level ones, so they are repeated.
+    location ~ ^/uploads/.+\.(jpe?g|png|gif|webp|avif|pdf|mp4|webm|mov)$ {
+        rewrite ^/uploads/(.+)$ /storage/uploads/$1 break;
+        types {
+            image/jpeg jpg jpeg;
+            image/png png;
+            image/gif gif;
+            image/webp webp;
+            image/avif avif;
+            application/pdf pdf;
+            video/mp4 mp4;
+            video/webm webm;
+            video/quicktime mov;
+        }
+        access_log off;
+        expires 30d;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header X-Frame-Options "SAMEORIGIN" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    }
+
+    # An SVG can carry script: `sandbox` keeps it from running on this origin
+    # when opened by its URL. <img> is unaffected.
+    location ~ ^/uploads/.+\.svg$ {
+        rewrite ^/uploads/(.+)$ /storage/uploads/$1 break;
+        types { image/svg+xml svg; }
+        access_log off;
+        expires 30d;
+        add_header Content-Security-Policy "sandbox" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header X-Frame-Options "SAMEORIGIN" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    }
 
     # Front controller — try real files first, then fall through to index.php
     location / {

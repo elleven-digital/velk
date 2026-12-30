@@ -21,10 +21,12 @@ try {
         http_response_code(503);
         header('Content-Type: text/html; charset=UTF-8');
         header('Cache-Control: no-store');
-        if ($e->mode === 'updating') {
-            header('Retry-After: 3');
+        $retryAfter = Velk\MaintenanceException::retryAfter($e->mode);
+        if ($retryAfter !== null) {
+            header('Retry-After: ' . $retryAfter);
         }
-        echo Velk\Maintenance::render($e->mode);
+        $detail = Velk\Env::get('APP_DEBUG', false) ? (string) $e->getPrevious()?->getMessage() : '';
+        echo Velk\Maintenance::render($e->mode, $detail);
     }
 } catch (\Throwable $e) {
     // Last-resort net: anything not already handled above (a PDO error

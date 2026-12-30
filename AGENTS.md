@@ -828,6 +828,12 @@ An installed Velk site automatically applies pending migrations on the first web
 
 Concurrent requests are serialized with a native MySQL `GET_LOCK` so only one request runs the migration at a time.
 
+**When the database can't be reached**, a site that has already run shows
+"Site temporariamente indisponível" (503, `Retry-After`), never the setup
+screen; the error goes to the PHP log, and to the page with `APP_DEBUG=true`.
+"Has already run" is the file `storage/cache/installed`, written on the first
+good boot: delete it to see the setup screen again.
+
 **`AUTO_MIGRATE`** (`.env`) — enabled by default; set `AUTO_MIGRATE=false` to disable and manage migrations manually via `bin/velk migrate`.
 
 **What the visitor may see during an upgrade:**
@@ -849,7 +855,16 @@ that prefix.
 - `/{item-type-slug}/{item-slug}` → single item
 - `/{taxonomy-slug}/{term-slug}` → taxonomy term archive
 - `/admin` → admin panel
-- `/uploads/...` → media files
+- `/uploads/...` → media files. Images, PDF and video come straight from
+  `storage/uploads/` when the server config has the rule (`.htaccess.example`,
+  `nginx.conf.example`); everything else, and any site with an older
+  `.htaccess`, goes through `UploadController::respond()`, called by
+  `App::register()` **before the database, the session and
+  `theme/functions.php`**. Keep it that way: shared hosts cap new MySQL
+  connections per second, and a page asks for dozens of images at once.
+  For the same reason `Database` retries only a refusal for excess of
+  connections (`Database::isConnectionLimit()`), and nothing in the boot
+  opens a second one.
 - `/theme/...` → theme assets (CSS, JS, images)
 - `POST /forms/{id}` → form submit; `GET /registration/{64-hex token}` and
   `POST /registration` → registration link and buttons. Only these are taken:
@@ -3600,7 +3615,7 @@ Permissions are **per area**, with the actions granted:
 | 422 | `upload_failed` | file type not allowed, or the upload failed |
 | 429 | `too_many_attempts` | IP locked after failed tokens (`Retry-After`) |
 | 500 | `server_error` | unexpected error (details only in the PHP error log) |
-| 503 | `maintenance` | the engine is updating or a migration failed (`Retry-After` while updating); with the API off, `/api/...` gets the site's HTML maintenance page |
+| 503 | `maintenance` | the engine is updating, a migration failed, or the database can't be reached (`Retry-After` while updating and when the database is out); with the API off, `/api/...` gets the site's HTML maintenance page |
 
 An unknown type, taxonomy, group or form is 404 before the permission check
 (its area doesn't exist); a known one the token can't use is 403.

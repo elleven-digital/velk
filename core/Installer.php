@@ -68,52 +68,50 @@ final class Installer
     }
 
     /**
-     * Detect what's missing.
+     * Detect what's missing, on the connection the boot already has — never a
+     * new one: this runs when connections may be exactly what is short.
+     * Null = there is no connection.
      *
      * @return array{theme:bool, database:bool, tables:bool, users:bool}
      */
-    public static function diagnose(array $dbConfig, ?string $rootPath = null): array
+    public static function diagnose(?Database $db, string $rootPath): array
     {
-        $themePath = $rootPath !== null ? $rootPath . '/theme' : (App::instance()->config->path('theme'));
         $state = [
-            'theme'    => is_file($themePath . '/site.json'),
-            'database' => false,
+            'theme'    => is_file($rootPath . '/theme/site.json'),
+            'database' => $db !== null,
             'tables'   => false,
             'users'    => false,
         ];
 
-        $dsnFull = sprintf(
-            '%s:host=%s;port=%d;dbname=%s;charset=%s',
-            $dbConfig['driver'] ?? 'mysql',
-            $dbConfig['host'] ?? 'localhost',
-            (int) ($dbConfig['port'] ?? 3306),
-            $dbConfig['database'],
-            $dbConfig['charset'] ?? 'utf8mb4',
-        );
-
         try {
-            $pdo = new PDO(
-                $dsnFull,
-                (string) ($dbConfig['username'] ?? ''),
-                (string) ($dbConfig['password'] ?? ''),
-                [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION],
-            );
-            $state['database'] = true;
-
-            $tables = $pdo->query(
-                "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'users'"
-            )->fetchColumn();
-            $state['tables'] = ((int) $tables) > 0;
-
-            if ($state['tables']) {
-                $users = $pdo->query('SELECT COUNT(*) FROM users')->fetchColumn();
-                $state['users'] = ((int) $users) > 0;
-            }
+            $state['tables'] = $db !== null && $db->tableExists('users');
+            $state['users'] = $db !== null && self::hasUsers($db);
         } catch (PDOException $e) {
-            // Database missing, connection refused, bad credentials, etc.
+            // The connection dropped midway: report what we know.
         }
 
         return $state;
+    }
+
+    /**
+     * Marks that this site has already booted with a complete install. Lives
+     * in storage/cache/: losing it is harmless, the next good boot rewrites it.
+     */
+    private static function installedFlag(string $rootPath): string
+    {
+        return $rootPath . '/storage/cache/installed';
+    }
+
+    public static function wasInstalled(string $rootPath): bool
+    {
+        return is_file(self::installedFlag($rootPath));
+    }
+
+    public static function rememberInstalled(string $rootPath): void
+    {
+        if (!self::wasInstalled($rootPath)) {
+            @touch(self::installedFlag($rootPath));
+        }
     }
 
     /**

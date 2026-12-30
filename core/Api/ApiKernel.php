@@ -7,6 +7,7 @@ namespace Velk\Api;
 use Velk\Admin\I18n as AdminI18n;
 use Velk\App;
 use Velk\Config;
+use Velk\MaintenanceException;
 use Velk\Request;
 use Velk\Response;
 use Velk\Router;
@@ -156,7 +157,7 @@ final class ApiKernel
         }
         self::ensureCatalog();
         // O mesmo Retry-After da página HTML de manutenção.
-        return ApiResponse::error(ApiError::maintenance($mode === 'updating' ? 3 : null));
+        return ApiResponse::error(ApiError::maintenance(MaintenanceException::retryAfter($mode)));
     }
 
     /**
