@@ -396,6 +396,16 @@ final class Item
     public static function listAdmin(string $type, ?string $status = null, ?string $search = null, int $limit = 0, int $offset = 0, array $extra = [[], []]): array
     {
         [$where, $params] = self::adminWhere($type, $status, $search, $extra);
+        $sql = 'SELECT * FROM items WHERE ' . $where . self::adminOrder($type);
+        if ($limit > 0) {
+            $sql .= ' LIMIT ' . (int) $limit . ' OFFSET ' . (int) $offset;
+        }
+        $rows = App::instance()->db->fetchAll($sql, $params);
+        return array_map(fn($r) => self::fromRow($r), $rows);
+    }
+
+    private static function adminOrder(string $type): string
+    {
         // A listagem do painel PRECISA seguir a mesma ordem do site quando o
         // tipo é de ordem manual — é o que a pessoa arrasta. `created_at
         // DESC` antes do `id ASC`: é a ordem PADRÃO do painel (o ramo sem a
@@ -403,13 +413,42 @@ final class Item
         // abertura desta listagem, que é quem semeia — essa cauda decide
         // sozinha e o painel sai idêntico ao de antes da flag; depois da
         // semeadura ela nunca entra, porque os valores já são distintos.
-        $sql = 'SELECT * FROM items WHERE ' . $where . ' ORDER BY '
+        return ' ORDER BY '
             . (self::manualOrder($type) ? 'sort_order ASC, created_at DESC, id ASC' : 'created_at DESC, id DESC');
-        if ($limit > 0) {
-            $sql .= ' LIMIT ' . (int) $limit . ' OFFSET ' . (int) $offset;
-        }
-        $rows = App::instance()->db->fetchAll($sql, $params);
-        return array_map(fn($r) => self::fromRow($r), $rows);
+    }
+
+    /**
+     * Só os títulos, por id, na ordem de listAdmin(): as opções de um campo
+     * `item` e do "Item pai". Uma lista de opções não precisa do conteúdo de
+     * todos os itens, e uma tela pode repetir o campo dezenas de vezes.
+     *
+     * @return array<int, string>
+     */
+    public static function titles(string $type, ?string $status = null): array
+    {
+        [$where, $params] = self::adminWhere($type, $status, null);
+        $db = App::instance()->db;
+        return $db->remember("item_titles:{$type}:{$status}", static fn(): array => array_map('strval', array_column(
+            $db->fetchAll('SELECT id, title FROM items WHERE ' . $where . self::adminOrder($type), $params),
+            'title',
+            'id'
+        )));
+    }
+
+    /**
+     * Quantos itens há de cada tipo, em qualquer status: os números do menu e
+     * do Painel. Um tipo sem itens não aparece.
+     *
+     * @return array<string, int>
+     */
+    public static function countsByType(): array
+    {
+        $db = App::instance()->db;
+        return $db->remember('item_counts', static fn(): array => array_map('intval', array_column(
+            $db->fetchAll('SELECT type, COUNT(*) AS n FROM items GROUP BY type'),
+            'n',
+            'type'
+        )));
     }
 
     public static function countAdmin(string $type, ?string $status = null, ?string $search = null, array $extra = [[], []]): int

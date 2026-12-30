@@ -80,9 +80,10 @@ final class PanelForm
     /** @return list<self> ordenados pelo nome */
     public static function all(?string $template = null): array
     {
-        $rows = $template === null
-            ? App::instance()->db->fetchAll('SELECT * FROM forms ORDER BY label, id')
-            : App::instance()->db->fetchAll('SELECT * FROM forms WHERE template = ? ORDER BY label, id', [$template]);
+        $db = App::instance()->db;
+        $rows = $db->remember("panel_forms:{$template}", static fn(): array => $template === null
+            ? $db->fetchAll('SELECT * FROM forms ORDER BY label, id')
+            : $db->fetchAll('SELECT * FROM forms WHERE template = ? ORDER BY label, id', [$template]));
         return array_map(static fn(array $r): self => self::fromRow($r), $rows);
     }
 

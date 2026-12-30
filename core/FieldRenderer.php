@@ -1408,15 +1408,15 @@ final class FieldRenderer
         $validId = $selected !== null ? $selectedId : 0;
         $selectedTitle = $selected !== null ? $selected->title : '';
 
-        $options = $itemType !== '' ? \Velk\Models\Item::listAdmin($itemType, 'published') : [];
-        usort($options, fn($a, $b) => strcasecmp($a->title, $b->title));
+        $titles = $itemType !== '' ? \Velk\Models\Item::titles($itemType, 'published') : [];
+        uasort($titles, strcasecmp(...));
 
         return self::renderPicker(
             $name,
             $id,
             $validId > 0 ? (string) $validId : '',
             $selectedTitle,
-            array_map(static fn($o): array => [(string) $o->id, (string) $o->title], $options),
+            array_map(static fn(int $id, string $title): array => [(string) $id, $title], array_keys($titles), $titles),
             __('fields.item_empty'),
             __('fields.item_search_placeholder')
         );

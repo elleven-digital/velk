@@ -617,7 +617,12 @@ final class RegistrationService
      */
     public static function confirmedCount(string $formId): int
     {
-        return Registration::countByStatus($formId)[Registration::CONFIRMED];
+        $db = App::instance()->db;
+        $counts = $db->remember('registration_counts', static fn(): array => array_column($db->fetchAll(
+            'SELECT form_id, COUNT(*) AS n FROM registrations WHERE status = ? AND blocked_by IS NULL GROUP BY form_id',
+            [Registration::CONFIRMED]
+        ), 'n', 'form_id'));
+        return (int) ($counts[$formId] ?? 0);
     }
 
     /**

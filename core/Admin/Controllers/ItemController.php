@@ -482,12 +482,7 @@ final class ItemController extends Controller
                 $exclude[$d] = true;
             }
         }
-        $opts = [];
-        foreach (Item::listAdmin($type, 'all') as $it) {
-            if (isset($exclude[$it->id])) continue;
-            $opts[$it->id] = $it->title;
-        }
-        return $opts;
+        return array_diff_key(Item::titles($type, 'all'), $exclude);
     }
 
     /**

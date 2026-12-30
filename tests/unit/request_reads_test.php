@@ -262,3 +262,51 @@ test('canonical, hreflang e seletor num item: cada endereço é procurado uma ve
     check_same(0, rrd_count($links), 'de novo, no rodapé');
     check_same($first, $links());
 });
+
+test('menu do painel: uma consulta para os números de todos os tipos, e uma por espécie de formulário', function () {
+    rrd_boot();
+    foreach (['um', 'dois'] as $slug) {
+        sib_item('post', $slug);
+    }
+    sib_item('docs', 'guia', [], null, 'draft');
+    rrd_pdo()->exec('CREATE TABLE form_submissions (id INTEGER PRIMARY KEY, form_id TEXT, blocked_by TEXT, pending_step TEXT)');
+    rrd_pdo()->exec("INSERT INTO form_submissions (form_id, blocked_by, pending_step) VALUES
+        ('contato', NULL, NULL), ('contato', NULL, NULL), ('contato', 'honeypot', NULL), ('contato', NULL, 'etapa-2'), ('orcamento', NULL, NULL)");
+    rrd_pdo()->exec('CREATE TABLE registrations (id INTEGER PRIMARY KEY, form_id TEXT, status TEXT, blocked_by TEXT)');
+    rrd_pdo()->exec("INSERT INTO registrations (form_id, status, blocked_by) VALUES
+        ('curso', 'confirmed', NULL), ('curso', 'pending', NULL), ('curso', 'confirmed', 'spam'), ('palestra', 'confirmed', NULL)");
+
+    $counts = [];
+    check_same(1, rrd_count(function () use (&$counts): void { $counts = Item::countsByType(); }), 'itens');
+    ksort($counts);
+    check_same(['docs' => 1, 'post' => 2], $counts);
+
+    check_same(1, rrd_count(function () use (&$counts): void {
+        $counts = array_map(\Velk\Models\FormSubmission::count(...), ['contato', 'orcamento', 'vazio']);
+    }), 'mensagens');
+    check_same([2, 1, 0], $counts);
+
+    check_same(1, rrd_count(function () use (&$counts): void {
+        $counts = array_map(\Velk\Services\RegistrationService::confirmedCount(...), ['curso', 'palestra', 'vazio']);
+    }), 'inscrições');
+    check_same([1, 1, 0], $counts);
+});
+
+test('campo item repetido: a lista de opções é lida uma vez, sem o conteúdo dos itens', function () {
+    $app = rrd_boot();
+    $app->adminI18n = new \Velk\Admin\I18n(dirname(__DIR__, 2) . '/core/Admin/lang', 'pt', 'en');
+    foreach (['Zebra', 'abelha', 'Rascunho'] as $i => $title) {
+        $id = sib_item('post', "p{$i}", [], null, $title === 'Rascunho' ? 'draft' : 'published');
+        $app->db->update('items', ['title' => $title, 'fields' => json_encode(['texto' => str_repeat('x', 5000)])], ['id' => $id]);
+    }
+    $field = ['name' => 'ref', 'type' => 'item', 'item_type' => 'post', 'label' => 'Post'];
+    $html = [];
+    $n = rrd_count(function () use ($field, &$html): void {
+        for ($i = 0; $i < 5; $i++) {
+            $html[] = \Velk\FieldRenderer::render($field + ['x' => $i], null);
+        }
+    });
+    check_same(1, $n);
+    preg_match_all('/data-title="([^"]+)"/', $html[0], $m);
+    check_same(['abelha', 'Zebra'], $m[1], 'só os publicados, em ordem alfabética');
+});

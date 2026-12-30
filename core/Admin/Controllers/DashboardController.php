@@ -19,15 +19,12 @@ final class DashboardController extends Controller
         }
 
         $itemTypes = $this->app->config->itemTypes();
+        $counts = $itemTypes === [] ? [] : Item::countsByType();
         $stats = [];
         foreach ($itemTypes as $type => $def) {
-            $count = (int) $this->app->db->fetchColumn(
-                'SELECT COUNT(*) FROM items WHERE type = ?',
-                [$type]
-            );
             $stats[(string) $type] = [
                 'label' => (string) ($def['label'] ?? $type),
-                'count' => $count,
+                'count' => $counts[$type] ?? 0,
             ];
         }
 

@@ -531,13 +531,26 @@ final class FormSubmission implements Lead
         return true;
     }
 
-    /** Quantas submissões aprovadas E completas — é este número que vira badge no menu. */
+    /**
+     * Quantas submissões aprovadas E completas — é este número que vira badge
+     * no menu, em toda tela do painel: uma consulta para todos os formulários.
+     *
+     * `blocked_by IS NULL`: conta LEAD, não spam. Sem isso um formulário sob
+     * ataque mostraria 4.000 no menu e o cliente abriria esperando 4.000
+     * contatos. `pending_step IS NULL`: pelo mesmo motivo, com etapas. Quem
+     * parou na etapa 2 ainda não é contato — não tem o que a última etapa
+     * pedia, e a lista abre no default "só concluídos". Sem as duas o menu
+     * diria 7 e a página diria 3.
+     */
     public static function count(string $formId): int
     {
-        return (int) App::instance()->db->fetchColumn(
-            'SELECT COUNT(*) FROM form_submissions WHERE form_id = ? AND blocked_by IS NULL AND pending_step IS NULL',
-            [$formId]
-        );
+        $db = App::instance()->db;
+        $counts = $db->remember('form_submission_counts', static fn(): array => array_column($db->fetchAll(
+            'SELECT form_id, COUNT(*) AS n
+             FROM form_submissions WHERE blocked_by IS NULL AND pending_step IS NULL
+             GROUP BY form_id'
+        ), 'n', 'form_id'));
+        return (int) ($counts[$formId] ?? 0);
     }
 
     /**

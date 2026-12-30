@@ -27,13 +27,7 @@ $isExact = function (string $needle) use ($currentPathOnly): bool {
 };
 $initial = $authUser !== null ? mb_strtoupper(mb_substr($authUser->name, 0, 1, 'UTF-8'), 'UTF-8') : '?';
 
-$itemCounts = [];
-foreach ($itemTypes as $type => $def) {
-    $itemCounts[(string) $type] = (int) \Velk\App::instance()->db->fetchColumn(
-        'SELECT COUNT(*) FROM items WHERE type = ?',
-        [$type]
-    );
-}
+$itemCounts = $itemTypes === [] ? [] : \Velk\Models\Item::countsByType();
 
 $formsList = (array) ($config->site('forms') ?? []);
 $formCounts = [];
@@ -41,23 +35,9 @@ foreach ($formsList as $fid => $fdef) {
     // Formulário com `registration`: o badge conta inscrições CONFIRMADAS,
     // o mesmo número da lista de formulários. Um envio pendente ainda não é
     // ninguém no evento, e o menu não pode prometer mais gente do que vem.
-    if ($config->formHasRegistration((string) $fid)) {
-        $formCounts[(string) $fid] = \Velk\Services\RegistrationService::confirmedCount((string) $fid);
-        continue;
-    }
-    $formCounts[(string) $fid] = (int) \Velk\App::instance()->db->fetchColumn(
-        // `blocked_by IS NULL`: o badge conta LEAD, não spam. Sem isso um
-        // formulário sob ataque mostraria 4.000 no menu e o cliente abriria
-        // esperando 4.000 contatos.
-        //
-        // `pending_step IS NULL`: pelo mesmo motivo, com etapas. Quem parou na
-        // etapa 2 ainda não é contato — não tem o que a última etapa pedia, e
-        // a lista abre no default "só concluídos". Sem esta cláusula o menu
-        // diria 7 e a página diria 3, que é a incoerência que o `countSpam()`
-        // já custou caro. Espelha o `FormSubmission::count()`.
-        'SELECT COUNT(*) FROM form_submissions WHERE form_id = ? AND blocked_by IS NULL AND pending_step IS NULL',
-        [(string) $fid]
-    );
+    $formCounts[(string) $fid] = $config->formHasRegistration((string) $fid)
+        ? \Velk\Services\RegistrationService::confirmedCount((string) $fid)
+        : \Velk\Models\FormSubmission::count((string) $fid);
 }
 // Os dois tipos de formulário, cada um no seu grupo do menu: mensagem e
 // inscrição (`registration`). Mesma divisão do índice `/admin/forms?type=`.
