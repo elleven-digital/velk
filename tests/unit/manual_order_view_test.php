@@ -68,6 +68,7 @@ if (!function_exists('mov_render_items')) {
     {
         $type = 'produto';
         $typeConfig = ['label' => 'Produtos'];
+        $bulkTaxonomies = [];
         $search = '';
         $statusFilter = '';
         $total = count($items);
