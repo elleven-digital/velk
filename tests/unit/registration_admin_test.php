@@ -816,7 +816,7 @@ test('período automático: datas do datetime-local, pausa e o que é recusado',
     check_same('period', RegistrationService::saveOperation('workshop', ['mode' => 'auto', 'opens_at' => '', 'closes_at' => '']), 'sem data nenhuma');
     check_same('period_order', RegistrationService::saveOperation('workshop', ['mode' => 'auto', 'opens_at' => '2026-12-02T10:00', 'closes_at' => '2026-12-01T10:00']), 'início depois do fim');
     check_same('period_order', RegistrationService::saveOperation('workshop', ['mode' => 'auto', 'opens_at' => '2026-12-01T10:00', 'closes_at' => '2026-12-01T10:00']), 'mesmo minuto');
-    foreach (['2026-02-31T10:00', 'amanhã', '2026-12-01', '2026-12-01 23:59', '01/12/2026 23:59', '2026-12-01T24:00'] as $bad) {
+    foreach (['2026-02-31T10:00', 'amanhã', '2026-12-01', '2026-12-01 23:59', '01/12/2026 23:59', '2026-12-01T24:00', "2026-12-01T10:00\0x"] as $bad) {
         check_same('opens_at', RegistrationService::saveOperation('workshop', ['mode' => 'auto', 'opens_at' => $bad, 'closes_at' => '2026-12-20T10:00']), "início {$bad}");
         check_same('closes_at', RegistrationService::saveOperation('workshop', ['mode' => 'auto', 'opens_at' => '', 'closes_at' => $bad]), "fim {$bad}");
     }

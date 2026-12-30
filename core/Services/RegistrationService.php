@@ -1202,10 +1202,8 @@ final class RegistrationService
             return null;
         }
         foreach (['Y-m-d\TH:i', 'Y-m-d\TH:i:s'] as $format) {
-            $dt = \DateTimeImmutable::createFromFormat('!' . $format, $raw);
-            // A volta ao texto recusa o que o PHP "corrige" calado: 31 de
-            // fevereiro vira 3 de março, 24:00 vira o dia seguinte.
-            if ($dt !== false && $dt->format($format) === $raw) {
+            $dt = TextRules::date($format, $raw);
+            if ($dt !== null) {
                 return $dt->format('Y-m-d H:i:00');
             }
         }

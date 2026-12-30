@@ -190,6 +190,11 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - **Items, members and users with the same date no longer repeat on one page
   of a list and vanish from another.** Imports write everything with one
   date: with 300 such posts, up to 45 were missing.
+- **One very long page or post no longer takes the lists down on MySQL 8.**
+  From 8.0.20 on, sorting fails with `Out of sort memory` when a single record
+  has more content than the server's default of 256 KB (17 KB up to 8.0.27):
+  the home page, the blog, the sitemap and the panel's lists answered with an
+  error page. MariaDB and MySQL 5.7 were not affected.
 - **Phone photos come out upright** in thumbnails and variants, and with the
   right width and height.
 - **A photo too big for PHP's memory no longer kills the upload.** The limit

@@ -810,6 +810,11 @@ or a picker shows; `Page::findByKey()` and `items()` bring every field.
 time zone, so a date filled by MySQL (`NOW()`, a `created_at` default) and one
 filled by PHP agree.
 
+**On MySQL 8.0.20+ the connection asks for a 4 MB `sort_buffer_size`.** From
+that version on, an `ORDER BY` carries the whole row, and one record with more
+content than the default 256 KB breaks the whole list. MariaDB and MySQL 5.7
+sort without it and keep the server's setting.
+
 **`$db->transaction()` doesn't nest.** Code that may already be inside one asks
 `$db->inTransaction()` first.
 

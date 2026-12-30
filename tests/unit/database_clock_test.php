@@ -60,6 +60,18 @@ test('conexão: o relógio do MySQL segue o fuso do site', function () {
     check_same("SET time_zone = '+05:30'", dbc_in_zone('Asia/Kolkata', Database::clockSql(...)));
 });
 
+test('conexão: no MySQL 8 a ordenação cabe uma página grande', function () {
+    // Dali em diante uma linha maior que o sort_buffer_size (256 KB) derruba
+    // o ORDER BY da lista inteira. Os outros ordenam sem carregar a linha.
+    $clock = "SET time_zone = '+00:00'";
+    foreach ([
+        '8.0.20-log' => true, '8.0.36-0ubuntu0.22.04.1' => true, '8.4.3' => true, '26.7.0' => true,
+        '8.0.19' => false, '5.7.44-log' => false, '10.11.8-MariaDB-log' => false, '5.5.5-10.6.12-MariaDB' => false, '' => false,
+    ] as $version => $big) {
+        check_same($clock . ($big ? ', sort_buffer_size = 4194304' : ''), dbc_in_zone('UTC', fn() => Database::sessionSql((string) $version)), (string) $version);
+    }
+});
+
 test('login do painel e dos membros: tentativa com data no futuro não tranca', function () {
     foreach (['login_attempts' => new LoginAttemptService(), 'member_login_attempts' => new MemberLoginAttemptService()] as $table => $service) {
         foreach (['+2 hours' => false, '-2 minutes' => true] as $when => $locked) {

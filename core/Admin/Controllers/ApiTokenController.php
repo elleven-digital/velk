@@ -8,6 +8,7 @@ use Velk\Api\ApiPermissions;
 use Velk\Models\ApiToken;
 use Velk\Request;
 use Velk\Response;
+use Velk\Services\TextRules;
 
 /**
  * Tokens da API REST no painel: lista, criar, editar e revogar.
@@ -192,8 +193,7 @@ final class ApiTokenController extends Controller
             return [date('Y-m-d 23:59:59', strtotime('+' . (int) $validity . ' days')), null];
         }
 
-        $date = \DateTimeImmutable::createFromFormat('!Y-m-d', $expiresOn);
-        if ($date === false || $date->format('Y-m-d') !== $expiresOn) {
+        if (TextRules::date('Y-m-d', $expiresOn) === null) {
             return [null, __('api_tokens.error_expires_invalid')];
         }
         $expiresAt = $expiresOn . ' 23:59:59';

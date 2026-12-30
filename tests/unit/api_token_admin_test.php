@@ -131,6 +131,8 @@ test('api-tokens: validade — 30/90/365 dias, data, data no passado e data inv�
     $before = (int) $app->db->fetchColumn('SELECT COUNT(*) FROM api_tokens');
     $res = atk_call($app, 'create', 'POST', [], ['name' => 'velho', 'validity' => 'date', 'expires_on' => '2020-01-01']);
     check(str_contains($res->getBody(), __('api_tokens.error_expires_past')), 'data passada dá erro');
+    $res = atk_call($app, 'create', 'POST', [], ['name' => 'nulo', 'validity' => 'date', 'expires_on' => $future . "\0x"]);
+    check(str_contains($res->getBody(), __('api_tokens.error_expires_invalid')), 'byte nulo é data inválida, não página de erro');
     $res = atk_call($app, 'create', 'POST', [], ['name' => 'lixo', 'validity' => 'date', 'expires_on' => 'amanhã']);
     check(str_contains($res->getBody(), __('api_tokens.error_expires_invalid')), 'data inválida dá erro');
     $res = atk_call($app, 'create', 'POST', [], ['name' => 'vazia', 'validity' => 'date', 'expires_on' => '']);

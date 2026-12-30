@@ -266,8 +266,12 @@ test('ApiInput::isId e ApiInput::dateTime: sem quebra de linha no fim; anos de 1
     }
     check_same('2026-01-02 00:00:00', ApiInput::dateTime('2026-01-02'));
     check_same('2026-01-02 03:04:05', ApiInput::dateTime('2026-01-02 03:04:05'));
-    foreach (["2026-01-02\n", '2026-02-30', '0999-01-01', '10000-01-01', 20260102, null] as $bad) {
+    foreach (["2026-01-02\n", "2026-01-02\0", "\0", '2026-02-30', '0999-01-01', '10000-01-01', 20260102, null] as $bad) {
         check_same(null, ApiInput::dateTime($bad), json_encode($bad));
+    }
+    check(ApiInput::isDate('2026-01-02'), 'data do campo');
+    foreach (["2026-01-02\0", "\0", '2026-02-30', '2026-01-02 10:00:00', '', null] as $bad) {
+        check(!ApiInput::isDate($bad), 'data do campo ' . json_encode($bad));
     }
 });
 

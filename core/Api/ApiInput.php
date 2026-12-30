@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Velk\Api;
 
+use Velk\Services\TextRules;
+
 /**
  * Pedaços do corpo JSON que os controllers de escrita (itens, páginas,
  * termos, opções) repetiam: chaves desconhecidas, tipo texto, o que fica na
@@ -42,11 +44,7 @@ final class ApiInput
     /** `AAAA-MM-DD` de uma data que existe: o que o `<input type="date">` do painel grava. */
     public static function isDate(mixed $raw): bool
     {
-        if (!is_string($raw)) {
-            return false;
-        }
-        $date = \DateTimeImmutable::createFromFormat('!Y-m-d', $raw);
-        return $date !== false && $date->format('Y-m-d') === $raw;
+        return is_string($raw) && TextRules::date('Y-m-d', $raw) !== null;
     }
 
     /**
@@ -90,8 +88,8 @@ final class ApiInput
             return null;
         }
         foreach (['Y-m-d H:i:s', 'Y-m-d'] as $format) {
-            $date = \DateTimeImmutable::createFromFormat('!' . $format, $raw);
-            if ($date !== false && $date->format($format) === $raw) {
+            $date = TextRules::date($format, $raw);
+            if ($date !== null) {
                 $year = (int) $date->format('Y');
                 return $year >= 1000 && $year <= 9999 ? $date->format('Y-m-d H:i:s') : null;
             }

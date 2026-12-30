@@ -6,6 +6,7 @@ namespace Velk\Admin;
 
 use Velk\App;
 use Velk\Models\Term;
+use Velk\Services\TextRules;
 use Velk\TemplateResolver;
 
 /**
@@ -335,10 +336,10 @@ final class ItemFilters
     private static function date(mixed $raw): ?string
     {
         if (!is_string($raw) || preg_match('/^\d{4}-\d{2}-\d{2}$/', $raw) !== 1) return null;
-        $d = \DateTimeImmutable::createFromFormat('!Y-m-d', $raw);
+        $d = TextRules::date('Y-m-d', $raw);
         // Até 9998: o "até" vira o dia seguinte às 00:00, e 9999-12-31 + 1
         // dia daria um ano de cinco dígitos que o MySQL recusa.
-        return $d !== false && $d->format('Y-m-d') === $raw && (int) $d->format('Y') <= 9998 ? $raw : null;
+        return $d !== null && (int) $d->format('Y') <= 9998 ? $raw : null;
     }
 
     /** @return array<string,mixed>|null faixa com ao menos um lado válido */

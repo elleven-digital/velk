@@ -40,13 +40,38 @@ final class Database
         ));
 
         if (($config['driver'] ?? 'mysql') === 'mysql') {
-            try {
-                $this->pdo->exec(self::clockSql());
-            } catch (\PDOException) {
-                // Só os fusos além de +13:00, no MySQL 5.7 e no MariaDB: fica
-                // o relógio do servidor.
+            $version = (string) $this->pdo->getAttribute(PDO::ATTR_SERVER_VERSION);
+            foreach (array_unique([self::sessionSql($version), self::clockSql()]) as $sql) {
+                try {
+                    $this->pdo->exec($sql);
+                    break;
+                } catch (\PDOException) {
+                    // Um servidor que não deixa mudar a ordenação ainda acerta
+                    // o relógio. E ele só falha nos fusos além de +13:00, no
+                    // MySQL 5.7 e no MariaDB: fica o do servidor.
+                }
             }
         }
+    }
+
+    /** Quanto o MySQL 8 pode usar para ordenar uma lista, em bytes. */
+    private const SORT_BUFFER = 4 * 1024 * 1024;
+
+    /**
+     * O relógio e, do MySQL 8.0.20 em diante, o espaço de ordenação. Ele passou
+     * a carregar a linha inteira para ordenar, e uma só página com mais
+     * conteúdo que o padrão (256 KB; 17 KB até a 8.0.27) derruba o ORDER BY
+     * com "Out of sort memory": some a lista toda, no site e no painel. O
+     * espaço é reservado conforme o uso, então o teto maior não custa nada às
+     * listas pequenas. O MySQL 5.7 e o MariaDB ordenam sem carregar a linha, e
+     * reservam o espaço inteiro a cada ordenação: ficam como estão.
+     */
+    public static function sessionSql(string $serverVersion): string
+    {
+        $wholeRows = !str_contains($serverVersion, 'MariaDB')
+            && preg_match('/^\d+\.\d+\.\d+/', $serverVersion, $m) === 1
+            && version_compare($m[0], '8.0.20', '>=');
+        return self::clockSql() . ($wholeRows ? ', sort_buffer_size = ' . self::SORT_BUFFER : '');
     }
 
     /**

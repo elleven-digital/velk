@@ -43,6 +43,18 @@ final class TextRules
     }
 
     /**
+     * A data escrita exatamente em `$format`, ou null. A volta ao texto recusa
+     * o que o PHP "corrige" calado (31 de fevereiro vira 3 de março, 24:00
+     * vira o dia seguinte); um byte nulo, que faz o PHP lançar erro, é só uma
+     * data errada.
+     */
+    public static function date(string $format, string $raw): ?\DateTimeImmutable
+    {
+        $date = str_contains($raw, "\0") ? false : \DateTimeImmutable::createFromFormat('!' . $format, $raw);
+        return $date !== false && $date->format($format) === $raw ? $date : null;
+    }
+
+    /**
      * Atualizações por idioma: cada valor é null (remove o idioma) ou texto.
      * Chave do erro: `{$key}.{idioma}`. Sem limite de tamanho (vão num JSON).
      *
