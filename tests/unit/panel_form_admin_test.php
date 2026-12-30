@@ -235,3 +235,18 @@ test('template removido: o painel abre e não lista o formulário', function () 
     check_same(200, $res->getStatus());
     check(!str_contains($res->getBody(), 'Órfão'), 'não aparece');
 });
+
+test('formulário que não existe: a tela, a exportação e o destinatário respondem 404', function () {
+    $app = pfa_boot();
+    pfa_post($app, 'storeForm', [], ['label' => 'Workshop', 'template' => 'evento'], ['type' => 'registrations']);
+    pfa_remerge($app);
+    check_same(200, pfa_get($app, 'show', ['id' => 'workshop'])->getStatus());
+    // `workshop.fields` é um caminho dentro do formulário, não um formulário.
+    foreach (['nao-existe', 'workshop.fields'] as $id) {
+        check_same(404, pfa_get($app, 'show', ['id' => $id])->getStatus(), "show {$id}");
+        check_same(404, pfa_get($app, 'export', ['id' => $id])->getStatus(), "export {$id}");
+        check_same(404, pfa_post($app, 'saveConversion', ['id' => $id])->getStatus(), "saveConversion {$id}");
+        check_same(404, pfa_post($app, 'addRecipient', ['id' => $id], ['email' => 'a@velk.test'])->getStatus(), "addRecipient {$id}");
+        check_same(0, pfa_count($app, 'form_recipients', $id));
+    }
+});

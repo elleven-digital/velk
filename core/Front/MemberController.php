@@ -64,8 +64,8 @@ final class MemberController
             return $this->respond($request, $back, 'error', 'session_expired');
         }
 
-        $email = strtolower(trim((string) ($request->post['email'] ?? '')));
-        $password = (string) ($request->post['password'] ?? '');
+        $email = strtolower(trim($request->text('email')));
+        $password = $request->text('password');
         $ip = (string) ($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0');
 
         if ($email === '' || $password === '') {
@@ -151,7 +151,7 @@ final class MemberController
             return $this->respond($request, $back, 'error', 'otp_session_expired');
         }
 
-        $code = trim((string) ($request->post['code'] ?? ''));
+        $code = trim($request->text('code'));
         $otp = new EmailOtpService();
 
         if ($code === '' || !$otp->verify('member', $member->id, $code)) {
@@ -266,10 +266,10 @@ final class MemberController
             return $this->respond($request, $back, 'success', 'registered');
         }
 
-        $email = strtolower(trim((string) ($request->post['email'] ?? '')));
-        $password = (string) ($request->post['password'] ?? '');
-        $name = trim((string) ($request->post['name'] ?? '')) ?: null;
-        $type = (string) ($request->post['type'] ?? '');
+        $email = strtolower(trim($request->text('email')));
+        $password = $request->text('password');
+        $name = trim($request->text('name')) ?: null;
+        $type = $request->text('type');
         $ip = (string) ($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0');
 
         // IP throttle guards against mass account creation (M-5).
@@ -377,7 +377,7 @@ final class MemberController
             return $this->respond($request, $back, 'error', 'session_expired');
         }
 
-        $email = strtolower(trim((string) ($request->post['email'] ?? '')));
+        $email = strtolower(trim($request->text('email')));
         $ip = (string) ($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0');
         $genericMessage = 'password_reset_sent';
 
@@ -458,8 +458,8 @@ final class MemberController
             return $this->respond($request, $back, 'error', 'session_expired');
         }
 
-        $token = (string) ($request->post['token'] ?? '');
-        $password = (string) ($request->post['password'] ?? '');
+        $token = $request->text('token');
+        $password = $request->text('password');
 
         if (strlen($password) < 8) {
             return $this->respond($request, $back, 'error', 'password_too_short');
@@ -517,8 +517,8 @@ final class MemberController
             return Response::redirect($app->basePath . ($app->config->memberRoutes()['login'] ?? '/member/login'));
         }
 
-        $planKey = (string) ($request->post['plan'] ?? '');
-        $interval = (string) ($request->post['interval'] ?? 'month');
+        $planKey = $request->text('plan');
+        $interval = $request->text('interval', 'month');
 
         $service = SubscriptionService::make();
         $plan = $service->findPlan($planKey, true);
@@ -627,7 +627,7 @@ final class MemberController
 
     private function verifyCsrf(Request $request): bool
     {
-        $token = (string) ($request->post['_csrf'] ?? '');
+        $token = $request->text('_csrf');
         return App::instance()->session->verifyCsrf($token);
     }
 

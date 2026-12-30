@@ -32,7 +32,7 @@ final class PublicFormController
     {
         $app = App::instance();
         $formId = (string) ($params['id'] ?? '');
-        $form = self::findForm($app->config, $formId);
+        $form = $app->config->form($formId);
 
         // Always redirect back to where the form was submitted from
         $back = $this->backUrl($request);
@@ -64,7 +64,7 @@ final class PublicFormController
         }
 
         // CSRF (theme template MUST include csrf_field()).
-        $token = (string) ($request->post['_csrf'] ?? '');
+        $token = $request->text('_csrf');
         if (!$app->session->verifyCsrf($token)) {
             return $this->respond($request, $formId, $back, [
                 'status' => 'error',
@@ -88,7 +88,7 @@ final class PublicFormController
         $lead = null;
 
         if ($totalSteps > 0) {
-            $stepToken = (string) ($request->post['_step_token'] ?? '');
+            $stepToken = $request->text('_step_token');
             $hasToken = $stepToken !== '';
             $lead = $hasToken ? FormSubmission::findOpenByStepToken($formId, $stepToken) : null;
 
@@ -950,12 +950,6 @@ final class PublicFormController
         // Só volta para o Referer se ele for deste host — ver
         // Request::refererSameHost() para o porquê.
         return $request->refererSameHost() ?? base_path() . '/';
-    }
-
-    private static function findForm(Config $config, string $id): ?array
-    {
-        $forms = (array) $config->site('forms', []);
-        return $forms[$id] ?? null;
     }
 
     /**

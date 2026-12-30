@@ -38,8 +38,8 @@ final class Forms
         $out ??= STDOUT;
         $err ??= STDERR;
 
-        $form = $app->config->site('forms.' . $formId);
-        if (!is_array($form)) {
+        $form = $app->config->form($formId);
+        if ($form === null) {
             fwrite($err, "Form '{$formId}' not found in theme/site.json\n");
             return 1;
         }

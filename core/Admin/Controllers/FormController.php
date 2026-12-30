@@ -88,8 +88,8 @@ final class FormController extends Controller
         if ($auth !== null) return $auth;
 
         $id = (string) ($params['id'] ?? '');
-        $form = $this->app->config->site('forms.' . $id);
-        if (!is_array($form)) {
+        $form = $this->app->config->form($id);
+        if ($form === null) {
             return Response::notFound(__('forms.error_not_found'));
         }
 
@@ -310,8 +310,8 @@ final class FormController extends Controller
         if ($auth !== null) return $auth;
 
         $id = (string) ($params['id'] ?? '');
-        $form = $this->app->config->site('forms.' . $id);
-        if (!is_array($form)) {
+        $form = $this->app->config->form($id);
+        if ($form === null) {
             return Response::notFound(__('forms.error_not_found'));
         }
 
@@ -524,7 +524,7 @@ final class FormController extends Controller
         if ($csrf !== null) return $csrf;
 
         $id = (string) ($params['id'] ?? '');
-        if (!is_array($this->app->config->site('forms.' . $id))) {
+        if ($this->app->config->form($id) === null) {
             return Response::notFound(__('forms.error_not_found'));
         }
 
@@ -548,6 +548,9 @@ final class FormController extends Controller
         if ($csrf !== null) return $csrf;
 
         $id = (string) ($params['id'] ?? '');
+        if ($this->app->config->form($id) === null) {
+            return Response::notFound(__('forms.error_not_found'));
+        }
         $email = trim((string) ($request->post['email'] ?? ''));
         $name = trim((string) ($request->post['name'] ?? ''));
 

@@ -31,25 +31,6 @@ foreach ($rest as $arg) {
     }
 }
 
-/**
- * Boot the app, handling SetupException so install-related commands keep working.
- */
-$bootForInstall = function () use ($rootPath) {
-    Velk\Autoloader::register($rootPath);
-    require_once $rootPath . '/core/helpers.php';
-    Velk\Env::load($rootPath . '/.env');
-    $config = new Velk\Config($rootPath);
-
-    // Ensure DB exists, then construct App with relaxed auto-install
-    Velk\Installer::ensureDatabase($config->get('database'));
-
-    // We bypass App::register's auto-install gate by booting after DB exists.
-    // But App::register still runs the gate — to allow `install` to run when
-    // INITIAL_USER_* are missing, we provide a temporary env so the gate passes,
-    // then rely on the install command to create the user explicitly.
-    return null;
-};
-
 $commands = [
     'help' => function () {
         echo "Velk — CLI\n";
@@ -1385,7 +1366,8 @@ $commands = [
         $port = (int) ($positional[0] ?? 8080);
         echo "Velk serving on http://localhost:{$port}\n";
         passthru(sprintf(
-            'php -S localhost:%d -t %s %s',
+            '%s -S localhost:%d -t %s %s',
+            escapeshellarg(PHP_BINARY),
             $port,
             escapeshellarg($rootPath),
             escapeshellarg($rootPath . '/index.php')
@@ -1935,8 +1917,26 @@ if (!isset($commands[$command])) {
 
 try {
     $commands[$command]();
-} catch (Velk\SetupException $e) {
-    fwrite(STDERR, "Setup error: " . $e->getMessage() . "\n");
-    fwrite(STDERR, "Run: ./bin/velk install\n");
-    exit(2);
+} catch (Throwable $e) {
+    // Content commands promise JSON to who asked for JSON, whatever went
+    // wrong: a stack trace in its place would break the caller's parsing.
+    $details = $e instanceof Velk\Commands\CommandError ? $e->details : [];
+    if (preg_match('/^(item:|page:(list|schema|get|update)$)/', $command) && contentFormat($flags) === 'json') {
+        $payload = ['ok' => false, 'error' => $e->getMessage()] + ($details !== [] ? ['details' => $details] : []);
+        echo json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE) . "\n";
+        exit(0);
+    }
+    if ($e instanceof Velk\Commands\CommandError) {
+        fwrite(STDERR, "Error: {$e->getMessage()}\n");
+        if ($details !== []) {
+            fwrite(STDERR, json_encode($details, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE) . "\n");
+        }
+        exit(1);
+    }
+    if ($e instanceof Velk\SetupException) {
+        fwrite(STDERR, "Setup error: " . $e->getMessage() . "\n");
+        fwrite(STDERR, "Run: ./bin/velk install\n");
+        exit(2);
+    }
+    throw $e;
 }

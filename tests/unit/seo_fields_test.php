@@ -75,12 +75,18 @@ test('SEO: Config::seoFields() entrega os campos traduzidos', function () {
     check_same(SeoFields::fields(), $app->config->seoFields());
 });
 
-test('SEO: o schema do CLI (expandFields) anexa os campos traduzidos só a quem tem página', function () {
+test('SEO: o item:schema traz os campos traduzidos só em quem tem página', function () {
     $app = seo_boot('en');
-    $expand = new ReflectionMethod(Content::class, 'expandFields');
-    $comPagina = seo_by_name($expand->invoke(null, $app, [['name' => 'resumo', 'type' => 'text']], true));
+    $prop = new ReflectionProperty(Config::class, 'site');
+    $fields = ['fields' => [['name' => 'resumo', 'type' => 'text']]];
+    $prop->setValue($app->config, ['item_types' => ['post' => $fields, 'autor' => ['has_page' => false] + $fields]]);
+    $schema = static function (string $type) use ($app): array {
+        ob_start();
+        Content::itemSchema($app, $type, 'json');
+        return seo_by_name(json_decode((string) ob_get_clean(), true)['fields']);
+    };
+    $comPagina = $schema('post');
     check_same('Meta title', $comPagina['meta_title']['label']);
     check(isset($comPagina['resumo']), 'os campos do tipo continuam lá');
-    $semPagina = seo_by_name($expand->invoke(null, $app, [['name' => 'resumo', 'type' => 'text']], false));
-    check(!isset($semPagina['meta_title']), 'has_page: false não ganha SEO');
+    check(!isset($schema('autor')['meta_title']), 'has_page: false não ganha SEO');
 });

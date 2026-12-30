@@ -118,15 +118,15 @@ final class RegistrationController
     public function act(Request $request, array $params): Response
     {
         $app = App::instance();
-        $formId = (string) ($request->post['form'] ?? '');
+        $formId = $request->text('form');
         $reg = $formId === '' ? null : $app->config->formRegistration($formId);
         $back = $request->refererSameHost() ?? ($reg !== null && $reg['page'] !== null ? url($reg['page']) : base_path() . '/');
 
-        if (!$app->session->verifyCsrf((string) ($request->post['_csrf'] ?? ''))) {
+        if (!$app->session->verifyCsrf($request->text('_csrf'))) {
             return $this->respond($request, $back, 'session_expired');
         }
 
-        $action = (string) ($request->post['action'] ?? '');
+        $action = $request->text('action');
         if (!in_array($action, self::ACTIONS, true)) {
             return Response::notFound();
         }

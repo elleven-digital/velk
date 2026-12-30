@@ -83,8 +83,8 @@ final class I18n
         // reset-password link) would come out prefixed /en/ — a prefix
         // that route was never registered under, so the link 404s.
         if (!$this->isAdminRequest()) {
-            $preview = (string) ($this->request->query['lang'] ?? '');
-            if ($preview !== '' && $this->isAvailable($preview)) {
+            $preview = $this->request->query['lang'] ?? '';
+            if (is_string($preview) && $preview !== '' && $this->isAvailable($preview)) {
                 return $this->activeLanguage = $preview;
             }
         }

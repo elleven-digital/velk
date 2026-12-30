@@ -409,7 +409,7 @@ if (!function_exists('form_render')) {
             error_log("[velk] form_templates.{$key}.partial not found: {$partial} (form \"{$id}\").");
             return;
         }
-        partial($partial, ['form_id' => $id, 'form' => (array) $config->site('forms.' . $id)]);
+        partial($partial, ['form_id' => $id, 'form' => (array) $config->form($id)]);
     }
 }
 

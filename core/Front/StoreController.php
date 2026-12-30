@@ -31,7 +31,7 @@ final class StoreController
         if (!$request->isPost()) {
             return Response::redirect($back);
         }
-        if (!$app->session->verifyCsrf((string) ($request->post['_csrf'] ?? ''))) {
+        if (!$app->session->verifyCsrf($request->text('_csrf'))) {
             return $this->flash($back, 'error', 'session_expired');
         }
 

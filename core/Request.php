@@ -189,6 +189,16 @@ final class Request
         return $this->post[$key] ?? $this->query[$key] ?? $default;
     }
 
+    /**
+     * Um campo do formulário como texto. Uma lista no lugar dele (`nome[]=x`,
+     * que só um robô manda) vale como se não tivesse vindo.
+     */
+    public function text(string $key, string $default = ''): string
+    {
+        $value = $this->post[$key] ?? null;
+        return is_scalar($value) ? (string) $value : $default;
+    }
+
     public function all(): array
     {
         return array_merge($this->query, $this->post);

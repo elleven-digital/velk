@@ -271,22 +271,24 @@ final class ItemService
      */
     private static function uniqueSlug(string $type, string $slug, ?int $excludeId, ?int $parentId): string
     {
-        $db = App::instance()->db;
         $base = $slug;
         $counter = 1;
-        while (true) {
-            $parentCond = $parentId === null ? 'parent_id IS NULL' : 'parent_id = ?';
-            $sql = "SELECT id FROM items WHERE type = ? AND {$parentCond} AND slug = ?";
-            $params = $parentId === null ? [$type, $slug] : [$type, $parentId, $slug];
-            if ($excludeId !== null) {
-                $sql .= ' AND id <> ?';
-                $params[] = $excludeId;
-            }
-            if ($db->fetch($sql . ' LIMIT 1', $params) === null) {
-                return $slug;
-            }
+        while (self::slugTaken($type, $slug, $excludeId, $parentId)) {
             $counter++;
             $slug = $base . '-' . $counter;
         }
+        return $slug;
+    }
+
+    /** Outro item do tipo, com o mesmo pai, já tem este slug? */
+    public static function slugTaken(string $type, string $slug, ?int $excludeId, ?int $parentId): bool
+    {
+        $sql = 'SELECT id FROM items WHERE type = ? AND slug = ? AND ' . ($parentId === null ? 'parent_id IS NULL' : 'parent_id = ?');
+        $params = $parentId === null ? [$type, $slug] : [$type, $slug, $parentId];
+        if ($excludeId !== null) {
+            $sql .= ' AND id <> ?';
+            $params[] = $excludeId;
+        }
+        return App::instance()->db->fetch($sql . ' LIMIT 1', $params) !== null;
     }
 }

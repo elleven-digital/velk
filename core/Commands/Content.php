@@ -4,18 +4,27 @@ declare(strict_types=1);
 
 namespace Velk\Commands;
 
+use Velk\Api\ApiFieldInput;
 use Velk\App;
+use Velk\FieldRenderer;
 use Velk\Models\Item;
 use Velk\Models\Page;
 use Velk\RichtextBlocks;
+use Velk\Services\ItemService;
+use Velk\Services\PageService;
+use Velk\Services\TextRules;
+use Velk\Services\ValidationException;
+use Velk\TemplateResolver;
 
 /**
  * CLI handlers for content:* commands.
  *
  * These exist to give external tools (the velk:ssh-content skill, scripts,
  * import jobs) a stable, scriptable interface to read and write content
- * without driving the admin web UI. They reuse the same Models, Config,
- * and validation paths the admin already uses, so behavior stays consistent.
+ * without driving the admin web UI. Writes go through ItemService and
+ * PageService, the same rules the panel and the REST API follow; what differs
+ * is on purpose: a taken slug is an error here (no "-2"), and a field that
+ * site.json doesn't declare is kept.
  *
  * Output format:
  *   Every method takes $format ('text'|'json'). 'text' is human-friendly for
@@ -23,9 +32,9 @@ use Velk\RichtextBlocks;
  *   one JSON object on stdout, no decorations, no log spam — designed for
  *   parsing by callers.
  *
- * On error: 'text' prints to stderr and exits non-zero; 'json' emits
- *   {"ok": false, "error": "...", "details": [...]} on stdout and exits 0,
- *   so callers can parse errors uniformly.
+ * On error: a CommandError. bin/velk prints it: 'text' to stderr, exiting
+ *   non-zero; 'json' as {"ok": false, "error": "...", "details": [...]} on
+ *   stdout, exiting 0, so callers can parse errors uniformly.
  */
 final class Content
 {
@@ -58,24 +67,36 @@ final class Content
     {
         $def = $app->config->itemType($type);
         if ($def === null) {
-            self::fail($format, "Unknown item type: {$type}", self::knownTypes($app));
-            return;
+            self::fail("Unknown item type: {$type}", self::knownTypes($app));
         }
-        $fields = self::expandFields($app, (array) ($def['fields'] ?? []), $def['has_page'] ?? true);
+        $label = (string) ($def['label'] ?? $type);
+        $fields = ItemService::fieldDefs($type, null);
+        $perTemplate = TemplateResolver::fieldsMode($def) === 'per_template';
+        $templates = [];
+        foreach (TemplateResolver::options($def) as $key => $name) {
+            $templates[$key] = [
+                'label'  => $name,
+                'fields' => $perTemplate ? $app->config->resolveFields(TemplateResolver::fieldsFor($def, (string) $key)) : [],
+            ];
+        }
         self::emit($format, [
             'ok'       => true,
             'type'     => $type,
-            'label'    => (string) ($def['label'] ?? $type),
+            'label'    => $label,
             'has_page' => (bool) ($def['has_page'] ?? true),
             'slug'     => (string) ($def['slug'] ?? $type),
             'fields'   => $fields,
-        ], function () use ($type, $def, $fields) {
-            echo "Type: {$type}  ({$def['label']})\n";
+        ] + ($templates !== [] ? ['templates' => $templates] : []), function () use ($type, $label, $fields, $templates) {
+            echo "Type: {$type}  ({$label})\n";
+            if ($templates !== []) {
+                echo 'Templates (required): ' . implode(', ', array_keys($templates)) . "\n";
+            }
             echo "Fields:\n";
-            foreach ($fields as $f) {
-                $req = !empty($f['required']) ? ' (required)' : '';
-                $label = (string) ($f['label'] ?? $f['name']);
-                printf("  %-25s %-12s %s%s\n", $f['name'], $f['type'], $label, $req);
+            self::printFields($fields);
+            foreach ($templates as $key => $template) {
+                if ($template['fields'] === []) continue;
+                echo "Fields of the template {$key}:\n";
+                self::printFields($template['fields']);
             }
         });
     }
@@ -89,8 +110,7 @@ final class Content
         string $format
     ): void {
         if ($app->config->itemType($type) === null) {
-            self::fail($format, "Unknown item type: {$type}", self::knownTypes($app));
-            return;
+            self::fail("Unknown item type: {$type}", self::knownTypes($app));
         }
         $items = Item::listAdmin($type, $status, $search);
         // Cap the list locally; we don't need SQL-level limits here (and we don't
@@ -119,8 +139,7 @@ final class Content
     {
         $item = self::resolveItem($type, $slugOrId);
         if ($item === null) {
-            self::fail($format, "Item not found: {$type}/{$slugOrId}");
-            return;
+            self::fail("Item not found: {$type}/{$slugOrId}");
         }
         $payload = self::serializeItem($item);
         self::emit($format, ['ok' => true, 'item' => $payload], function () use ($payload) {
@@ -137,42 +156,30 @@ final class Content
     ): void {
         $def = $app->config->itemType($type);
         if ($def === null) {
-            self::fail($format, "Unknown item type: {$type}", self::knownTypes($app));
-            return;
+            self::fail("Unknown item type: {$type}", self::knownTypes($app));
         }
-        $input = self::parseJson($jsonInput, $format);
-        if ($input === null) return;
+        $input = self::parseJson($jsonInput);
 
         // Required: title (always). Slug auto-generated if missing.
-        if (!isset($input['title']) || trim((string) $input['title']) === '') {
-            self::fail($format, "Field 'title' is required to create an item.");
-            return;
+        $title = self::text('title', $input['title'] ?? null);
+        if ($title === '') {
+            self::fail("Field 'title' is required to create an item.");
         }
-        $title = (string) $input['title'];
-        $slug  = isset($input['slug']) && trim((string) $input['slug']) !== ''
-            ? self::slugify((string) $input['slug'])
-            : self::slugify($title);
-
-        // Slug uniqueness within type
-        if (Item::findBySlug($type, $slug) !== null) {
-            self::fail($format, "Slug already exists for type '{$type}': {$slug}. Pass a different 'slug' in the JSON.");
-            return;
+        $slug = self::text('slug', $input['slug'] ?? null);
+        $slug = self::slugify($slug !== '' ? $slug : $title);
+        if (ItemService::slugTaken($type, $slug, null, null)) {
+            self::fail("Slug already exists for type '{$type}': {$slug}. Pass a different 'slug' in the JSON.");
         }
 
-        $status = (string) ($input['status'] ?? 'draft');
-        if (!in_array($status, ['draft', 'published'], true)) {
-            self::fail($format, "Invalid status '{$status}'. Use 'draft' or 'published'.");
-            return;
-        }
+        $status   = self::status($input['status'] ?? 'draft');
+        $template = self::template($def, $input['template'] ?? null);
 
         // Validate fields against schema. Unknown fields are kept (forward-
         // compat with site.json evolution); known fields get type-checked.
-        $schemaFields = self::expandFields($app, (array) ($def['fields'] ?? []), $def['has_page'] ?? true);
-        $rawFields    = (array) ($input['fields'] ?? []);
-        $errors       = [...self::validateFields($schemaFields, $rawFields), ...self::blockMarkerErrors($rawFields)];
+        $rawFields = self::fields($input);
+        $errors    = [...self::validateFields(ItemService::fieldDefs($type, $template), $rawFields), ...self::blockMarkerErrors($rawFields)];
         if ($errors !== []) {
-            self::fail($format, "Validation failed", $errors);
-            return;
+            self::fail("Validation failed", $errors);
         }
 
         if ($dryRun) {
@@ -192,24 +199,13 @@ final class Content
             return;
         }
 
-        $itemData = [
-            'type'     => $type,
-            'slug'     => $slug,
+        $item = self::rule(static fn() => ItemService::save($type, null, [
             'title'    => $title,
-            'template' => $input['template'] ?? null,
+            'slug'     => $slug,
+            'template' => $template,
             'status'   => $status,
             'fields'   => $rawFields,
-            'published_at' => $status === 'published' ? date('Y-m-d H:i:s') : null,
-        ];
-        // Item novo entra no fim da lista quando o tipo é de ordem manual —
-        // mesmo tratamento do painel (ItemController::save). Sem a flag, não
-        // passamos a chave: o `?? 0` de Item::create cuida, e o comportamento
-        // fica byte a byte igual ao de antes desta mudança.
-        if (Item::manualOrder($type)) {
-            $itemData['sort_order'] = Item::nextSortOrder($type);
-        }
-
-        $item = Item::create($itemData);
+        ]))->item;
 
         $payload = self::serializeItem($item);
         self::emit($format, ['ok' => true, 'item' => $payload], function () use ($item) {
@@ -227,65 +223,57 @@ final class Content
     ): void {
         $def = $app->config->itemType($type);
         if ($def === null) {
-            self::fail($format, "Unknown item type: {$type}", self::knownTypes($app));
-            return;
+            self::fail("Unknown item type: {$type}", self::knownTypes($app));
         }
         $item = self::resolveItem($type, $slugOrId);
         if ($item === null) {
-            self::fail($format, "Item not found: {$type}/{$slugOrId}");
-            return;
+            self::fail("Item not found: {$type}/{$slugOrId}");
         }
-        $input = self::parseJson($jsonInput, $format);
-        if ($input === null) return;
+        $input = self::parseJson($jsonInput);
 
         // Partial update — every key is optional. Validate types if provided.
-        $update = [];
+        $update   = [];
+        $template = $item->template;
 
         if (array_key_exists('title', $input)) {
-            $update['title'] = (string) $input['title'];
+            $update['title'] = self::text('title', $input['title']);
+            if ($update['title'] === '') {
+                self::fail("Field 'title' can't be empty.");
+            }
         }
         if (array_key_exists('slug', $input)) {
-            $newSlug = self::slugify((string) $input['slug']);
-            // Don't conflict with another item's slug.
-            $other = Item::findBySlug($type, $newSlug);
-            if ($other !== null && $other->id !== $item->id) {
-                self::fail($format, "Slug already in use by another item: {$newSlug}");
-                return;
+            $newSlug = self::slugify(self::text('slug', $input['slug']));
+            // Don't conflict with a sibling's slug.
+            $parentId = $app->config->isItemTypeHierarchical($type) ? $item->parentId : null;
+            if (ItemService::slugTaken($type, $newSlug, $item->id, $parentId)) {
+                self::fail("Slug already in use by another item: {$newSlug}");
             }
             $update['slug'] = $newSlug;
         }
         if (array_key_exists('template', $input)) {
-            $update['template'] = $input['template'] !== null ? (string) $input['template'] : null;
+            $template = $update['template'] = self::template($def, $input['template']);
         }
         if (array_key_exists('status', $input)) {
-            $status = (string) $input['status'];
-            if (!in_array($status, ['draft', 'published'], true)) {
-                self::fail($format, "Invalid status '{$status}'. Use 'draft' or 'published'.");
-                return;
-            }
-            $update['status'] = $status;
-            // First publish: stamp published_at. Re-publish keeps the original.
-            if ($status === 'published' && $item->publishedAt === null) {
-                $update['published_at'] = date('Y-m-d H:i:s');
-            }
+            $update['status'] = self::status($input['status']);
         }
         if (array_key_exists('fields', $input)) {
             // Field updates merge with existing — partial field updates are
             // common ("just change the body"). To replace the whole fields
             // map, callers should pass the complete object.
-            $schemaFields = self::expandFields($app, (array) ($def['fields'] ?? []), $def['has_page'] ?? true);
-            $newFields    = array_merge($item->fields, (array) $input['fields']);
-            $errors       = [...self::validateFields($schemaFields, $newFields), ...self::blockMarkerErrors((array) $input['fields'])];
+            $incoming  = self::fields($input);
+            $newFields = array_replace($item->fields, $incoming);
+            $errors    = [
+                ...self::validateFields(ItemService::fieldDefs($type, $template), $newFields, array_keys($incoming)),
+                ...self::blockMarkerErrors($incoming),
+            ];
             if ($errors !== []) {
-                self::fail($format, "Validation failed", $errors);
-                return;
+                self::fail("Validation failed", $errors);
             }
             $update['fields'] = $newFields;
         }
 
         if ($update === []) {
-            self::fail($format, "Nothing to update — input had no recognized keys.");
-            return;
+            self::fail("Nothing to update — input had no recognized keys.");
         }
 
         if ($dryRun) {
@@ -299,9 +287,8 @@ final class Content
             return;
         }
 
-        $item->save($update);
-        $fresh = Item::find($item->id);
-        $payload = $fresh !== null ? self::serializeItem($fresh) : null;
+        $item = self::rule(static fn() => ItemService::save($type, $item, $update))->item;
+        $payload = self::serializeItem($item);
         self::emit($format, ['ok' => true, 'item' => $payload], function () use ($item) {
             echo "Updated {$item->type}/{$item->slug}  (id={$item->id})\n";
         });
@@ -330,16 +317,13 @@ final class Content
     ): void {
         $item = self::resolveItem($type, $slugOrId);
         if ($item === null) {
-            self::fail($format, "Item not found: {$type}/{$slugOrId}");
-            return;
+            self::fail("Item not found: {$type}/{$slugOrId}");
         }
         if (!$confirmed) {
             self::fail(
-                $format,
                 "Refusing to delete without confirmation. Pass --confirm to proceed.",
                 ['hint' => 'This is destructive — the item is removed from the items table.']
             );
-            return;
         }
         $snapshot = self::serializeItem($item);
         $item->delete();
@@ -384,11 +368,10 @@ final class Content
     {
         $def = $app->config->page($key);
         if ($def === null) {
-            self::fail($format, "Unknown page key: {$key}", self::knownPages($app));
-            return;
+            self::fail("Unknown page key: {$key}", self::knownPages($app));
         }
         // Pages always have a public URL → SEO fields auto-attached.
-        $fields = self::expandFields($app, (array) ($def['fields'] ?? []), true);
+        $fields = self::pageFields($app, $def);
         self::emit($format, [
             'ok'       => true,
             'key'      => $key,
@@ -396,12 +379,9 @@ final class Content
             'template' => (string) ($def['template'] ?? ''),
             'fields'   => $fields,
         ], function () use ($key, $def, $fields) {
-            echo "Page: {$key}  ({$def['label']})\n";
+            echo "Page: {$key}  (" . ($def['label'] ?? $key) . ")\n";
             echo "Fields:\n";
-            foreach ($fields as $f) {
-                $label = (string) ($f['label'] ?? $f['name']);
-                printf("  %-25s %-12s %s\n", $f['name'], $f['type'], $label);
-            }
+            self::printFields($fields);
         });
     }
 
@@ -409,8 +389,7 @@ final class Content
     {
         $def = $app->config->page($key);
         if ($def === null) {
-            self::fail($format, "Unknown page key: {$key}", self::knownPages($app));
-            return;
+            self::fail("Unknown page key: {$key}", self::knownPages($app));
         }
         $page = Page::findByKey($key);
         $payload = [
@@ -435,28 +414,30 @@ final class Content
     ): void {
         $def = $app->config->page($key);
         if ($def === null) {
-            self::fail($format, "Unknown page key: {$key}", self::knownPages($app));
-            return;
+            self::fail("Unknown page key: {$key}", self::knownPages($app));
         }
-        $input = self::parseJson($jsonInput, $format);
-        if ($input === null) return;
+        $input = self::parseJson($jsonInput);
 
-        $newFields = (array) ($input['fields'] ?? []);
+        $newFields = self::fields($input);
         if ($newFields === [] && !array_key_exists('title', $input)) {
-            self::fail($format, "Nothing to update — pass {\"fields\": {...}} or {\"title\": \"...\"}.");
-            return;
+            self::fail("Nothing to update — pass {\"fields\": {...}} or {\"title\": \"...\"}.");
         }
 
-        $schemaFields = self::expandFields($app, (array) ($def['fields'] ?? []), true);
+        $schemaFields = self::pageFields($app, $def);
         $existing     = Page::findByKey($key);
-        $merged       = array_merge($existing?->fields ?? [], $newFields);
-        $errors       = [...self::validateFields($schemaFields, $merged), ...self::blockMarkerErrors($newFields)];
+        if ($existing !== null && $existing->isCustom()) {
+            self::fail(__raw('pages.error_conflict_json', ['key' => $key]));
+        }
+        $merged       = array_replace($existing?->fields ?? [], $newFields);
+        $errors       = [...self::validateFields($schemaFields, $merged, array_keys($newFields)), ...self::blockMarkerErrors($newFields)];
         if ($errors !== []) {
-            self::fail($format, "Validation failed", $errors);
-            return;
+            self::fail("Validation failed", $errors);
         }
 
-        $title = (string) ($input['title'] ?? $existing?->title ?? ($def['label'] ?? $key));
+        $title = self::text('title', $input['title'] ?? null);
+        if ($title === '') {
+            $title = (string) ($existing?->title ?? $def['label'] ?? $key);
+        }
 
         if ($dryRun) {
             self::emit($format, [
@@ -469,13 +450,12 @@ final class Content
             return;
         }
 
-        Page::upsert($key, $title, $merged);
-        $fresh = Page::findByKey($key);
+        $page = self::rule(static fn() => PageService::updateJson($key, ['label' => $title] + $def, ['fields' => $merged]))->page;
         self::emit($format, ['ok' => true, 'page' => [
             'key'        => $key,
-            'title'      => $fresh?->title,
-            'fields'     => $fresh?->fields ?? [],
-            'updated_at' => $fresh?->updatedAt,
+            'title'      => $page->title,
+            'fields'     => $page->fields,
+            'updated_at' => $page->updatedAt,
         ]], function () use ($key) {
             echo "Updated page '{$key}'.\n";
         });
@@ -491,6 +471,10 @@ final class Content
      * CLI ("velk content:get posts 42" or "velk content:get posts hello-world")
      * but it does mean a slug like "42" would be mistaken for an ID — site
      * conventions discourage purely-numeric slugs anyway.
+     *
+     * In a hierarchical type two items may share a slug under different
+     * parents: guessing would edit or delete the wrong one, so it asks for
+     * the id.
      */
     private static function resolveItem(string $type, string $slugOrId): ?Item
     {
@@ -498,7 +482,74 @@ final class Content
             $found = Item::find((int) $slugOrId);
             if ($found !== null && $found->type === $type) return $found;
         }
-        return Item::findBySlug($type, $slugOrId);
+        $ids = array_map('intval', array_column(App::instance()->db->fetchAll(
+            'SELECT id FROM items WHERE type = ? AND slug = ? ORDER BY id',
+            [$type, $slugOrId]
+        ), 'id'));
+        if (count($ids) > 1) {
+            self::fail("More than one {$type} has the slug '{$slugOrId}'. Use the id.", ['ids' => $ids]);
+        }
+        return $ids === [] ? null : Item::find($ids[0]);
+    }
+
+    /** Runs a rule of the write services; what it refuses is this command's error. */
+    private static function rule(callable $rule): mixed
+    {
+        try {
+            return $rule();
+        } catch (ValidationException $e) {
+            self::fail('Validation failed', array_map(
+                static fn(string $key, string $message): string => "Field '{$key}': {$message}",
+                array_keys($e->errors),
+                $e->errors
+            ));
+        }
+    }
+
+    /** A short text (title, slug), trimmed; null is ''. */
+    private static function text(string $key, mixed $value): string
+    {
+        return self::rule(static fn(): string => TextRules::text($key, $value));
+    }
+
+    private static function status(mixed $status): string
+    {
+        if (!in_array($status, ItemService::STATUSES, true)) {
+            self::fail("Invalid status. Use 'draft' or 'published'.");
+        }
+        return $status;
+    }
+
+    /** The template key: one of the type's `templates`, or null when it has a single template. */
+    private static function template(array $def, mixed $template): ?string
+    {
+        $options = TemplateResolver::options($def);
+        if ($options === []) {
+            return null;
+        }
+        if (!is_string($template) || !isset($options[$template])) {
+            self::fail("Field 'template' is required for this type. Use one of: " . implode(', ', array_keys($options)) . '.');
+        }
+        return $template;
+    }
+
+    /** @return array<string,mixed> */
+    private static function fields(array $input): array
+    {
+        $fields = $input['fields'] ?? [];
+        if (!ApiFieldInput::isObject($fields)) {
+            self::fail("'fields' must be an object: {\"fields\": {\"name\": value}}.");
+        }
+        return $fields;
+    }
+
+    /** The fields that hold a value, those inside groups and tabs included. */
+    private static function printFields(array $fields): void
+    {
+        foreach (ApiFieldInput::leaves($fields) as $name => $f) {
+            $req = !empty($f['required']) ? ' (required)' : '';
+            printf("  %-25s %-12s %s%s\n", $name, $f['type'] ?? 'text', $f['label'] ?? $name, $req);
+        }
     }
 
     /**
@@ -521,19 +572,15 @@ final class Content
     }
 
     /**
-     * Resolve {group: "X"} placeholders against site.json field_groups, then
-     * (for content with public pages) append the SEO field set. This mirrors
-     * what the admin does when rendering forms.
+     * The fields of a site.json page, with {group: "X"} resolved against
+     * field_groups, plus the SEO set. This mirrors what the admin does when
+     * rendering forms.
      *
      * @return list<array<string,mixed>>
      */
-    private static function expandFields(App $app, array $fields, bool $hasPage): array
+    private static function pageFields(App $app, array $def): array
     {
-        $resolved = $app->config->resolveFields($fields);
-        if ($hasPage) {
-            $resolved = array_merge($resolved, $app->config->seoFields());
-        }
-        return array_values($resolved);
+        return array_merge($app->config->resolveFields((array) ($def['fields'] ?? [])), $app->config->seoFields());
     }
 
     /**
@@ -546,19 +593,22 @@ final class Content
      * (missing required, blatantly wrong types) and let everything else
      * through. Unknown keys are allowed so site.json can grow without
      * breaking integrations.
+     *
+     * `$only`: on an update, the names that came in. What was already stored
+     * can't block a change to another field.
      */
-    private static function validateFields(array $schema, array $values): array
+    private static function validateFields(array $schema, array $values, ?array $only = null): array
     {
         $errors = [];
-        $byName = [];
-        foreach ($schema as $field) {
-            if (!isset($field['name'])) continue;
-            $byName[(string) $field['name']] = $field;
+        $byName = ApiFieldInput::leaves($schema);
+        if ($only !== null) {
+            $byName = array_intersect_key($byName, array_flip($only));
         }
 
-        // Required check
+        // Required check. A field hidden by `show_if` isn't asked for.
         foreach ($byName as $name => $field) {
-            if (!empty($field['required']) && (!array_key_exists($name, $values) || self::isEmptyValue($values[$name], (string) ($field['type'] ?? 'text')))) {
+            if (empty($field['required']) || !FieldRenderer::matchesShowIf($field, $values)) continue;
+            if (!array_key_exists($name, $values) || self::isEmptyValue($values[$name], (string) ($field['type'] ?? 'text'))) {
                 $errors[] = "Field '{$name}' is required.";
             }
         }
@@ -642,16 +692,12 @@ final class Content
         return $slug === '' ? 'item-' . substr((string) time(), -6) : $slug;
     }
 
-    /**
-     * Decode a JSON input string. On failure, emit error and return null
-     * (callers should `return` immediately when null comes back).
-     */
-    private static function parseJson(string $json, string $format): ?array
+    /** Decode a JSON input string. */
+    private static function parseJson(string $json): array
     {
         $decoded = json_decode($json, true);
         if (!is_array($decoded)) {
-            self::fail($format, "Invalid JSON input: " . (json_last_error_msg() ?: 'expected an object'));
-            return null;
+            self::fail("Invalid JSON input: " . (json_last_error_msg() ?: 'expected an object'));
         }
         return $decoded;
     }
@@ -679,23 +725,9 @@ final class Content
         $textRenderer();
     }
 
-    /**
-     * Emit failure. Text path: stderr + exit(1). JSON path: stdout error
-     * payload + exit(0) — that lets callers parse uniformly without
-     * special-casing exit codes (the `ok` flag IS the signal).
-     */
-    private static function fail(string $format, string $message, array $details = []): void
+    /** Emit failure: bin/velk prints it, in the requested format. */
+    private static function fail(string $message, array $details = []): never
     {
-        if ($format === 'json') {
-            $payload = ['ok' => false, 'error' => $message];
-            if ($details !== []) $payload['details'] = $details;
-            echo json_encode($payload, JSON_UNESCAPED_UNICODE) . "\n";
-            exit(0);
-        }
-        fwrite(STDERR, "Error: {$message}\n");
-        if ($details !== []) {
-            fwrite(STDERR, json_encode($details, JSON_PRETTY_PRINT) . "\n");
-        }
-        exit(1);
+        throw new CommandError($message, $details);
     }
 }

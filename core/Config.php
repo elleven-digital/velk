@@ -138,6 +138,13 @@ final class Config
      * nome do template no painel) e `partial` (o arquivo em theme/partials/
      * que desenha qualquer formulário daquele template).
      */
+    /** A definição de um formulário, do site.json ou criado no painel. */
+    public function form(string $id): ?array
+    {
+        $form = $this->site['forms'][$id] ?? null;
+        return is_array($form) ? $form : null;
+    }
+
     public function formTemplates(): array
     {
         return (array) ($this->site['form_templates'] ?? []);
