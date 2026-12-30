@@ -211,6 +211,11 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - **An image changed only in a translation gets its variants** on save.
 - **Prices in currencies without cents** (JPY, CLP, KRW…) or with three
   decimals went to Stripe with the wrong amount, and `1,500` was read as 1.50.
+- **A store item's price is the same in every language.** The language tabs
+  accepted another price and the page showed it, but the checkout always
+  charged the default language's: a visitor saw one amount and paid another.
+  The field now shows only in the default language, and a price stored in a
+  translation is ignored.
 - **Going live with Stripe after testing:** ids kept from test mode, or
   deleted in Stripe's dashboard, are replaced on the next checkout instead of
   failing. Changing the currency of a plan creates a new price.
@@ -311,6 +316,9 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - **Sites that charge subscriptions:** the first checkout of each plan after
   the upgrade creates its price in Stripe again, once, with the same amount.
   Current subscribers aren't touched.
+- **Stores in more than one language:** an item with a different price in a
+  translation now shows the default language's price on every page. It is the
+  amount the checkout already charged; check that it is the right one.
 - **Scripts that call `item:create`** on a type with `templates` must send
   `template`. Older versions accept it too.
 - **A theme that signs members in by `fetch` and stays on the page** must load

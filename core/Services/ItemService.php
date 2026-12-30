@@ -194,14 +194,17 @@ final class ItemService
      * do template (ou do tipo), o preço se o tipo vende e o SEO se o tipo tem
      * página. É o conjunto que o painel coleta do formulário.
      *
+     * `$translated`: os de uma tradução, sem o preço. Ele é um só em todos os
+     * idiomas: o checkout atende num endereço sem idioma e cobra o do padrão.
+     *
      * @return list<array<string,mixed>>
      */
-    public static function fieldDefs(string $type, ?string $template): array
+    public static function fieldDefs(string $type, ?string $template, bool $translated = false): array
     {
         $config = App::instance()->config;
         $def = $config->itemType($type) ?? [];
         $defs = $config->resolveFields(TemplateResolver::fieldsFor($def, $template));
-        if (($def['sellable'] ?? false) === true) {
+        if (!$translated && ($def['sellable'] ?? false) === true) {
             $defs = array_merge($defs, $config->saleFields());
         }
         if (($def['has_page'] ?? true) !== false) {

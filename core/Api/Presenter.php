@@ -142,7 +142,7 @@ final class Presenter
             $i->titleTranslations,
             $i->slugTranslations,
             $i->fieldsTranslations,
-            array_merge($content, $seo)
+            ItemService::fieldDefs($i->type, $i->template, translated: true)
         );
         // url() já traz o caminho base e o prefixo do idioma: falta só a
         // origem (absolute_path_url() somaria o caminho base de novo).

@@ -474,6 +474,27 @@ test('API itens: PATCH que troca o template (per_template) troca os campos do te
     check_same(['x' => 'z', 'price' => '10', 'meta_title' => 'M', 'meta_description' => null, 'og_image' => null], Item::find($data['id'])->fields);
 });
 
+test('API itens: o preço da loja não tem tradução', function () {
+    $app = ait_boot();
+    $prop = new ReflectionProperty(Velk\Config::class, 'site');
+    $site = $prop->getValue($app->config);
+    $site['item_types']['post']['sellable'] = true;
+    $prop->setValue($app->config, $site);
+    $token = ait_full();
+    $price = ['translations' => ['en' => ['fields' => ['price' => '99']]]];
+    $err = api_error(api_call('POST', '/items/post', $token, ['title' => 'A', 'fields' => ['price' => '219']] + $price), 422, 'validation_failed');
+    check(isset($err['fields']['translations.en.fields.price']), json_encode($err));
+
+    // O que uma versão antiga gravou não aparece, e a ida e volta o descarta.
+    $id = ait_create($token, ['title' => 'A', 'fields' => ['price' => '219']])['id'];
+    $app->db->query('UPDATE items SET fields_translations = ? WHERE id = ?', [json_encode(['en' => ['price' => '99', 'resumo' => 'Warm']]), $id]);
+    $data = api_json(api_call('GET', "/items/post/{$id}", $token))['data'];
+    check_same(['resumo' => 'Warm'], $data['translations']['en']['fields']);
+    api_json(api_call('PATCH', "/items/post/{$id}", $token, $data));
+    check_same(['en' => ['resumo' => 'Warm']], Item::find($id)->fieldsTranslations);
+    check_same('219', Item::find($id)->fields['price']);
+});
+
 test('API itens: a url sai no idioma padrão mesmo com ?lang= de prévia', function () {
     ait_boot();
     $token = ait_full();

@@ -4,6 +4,7 @@
  * @var array $typeConfig
  * @var \Velk\Models\Item|null $item
  * @var array $fieldDefs
+ * @var array $translationDefs os da aba de outro idioma (sem o preço)
  * @var array $taxonomies
  * @var array $termOptions
  * @var array $itemTerms
@@ -217,8 +218,8 @@ $needsTemplateFirst = ($templateMode === 'list' && $fieldsMode === 'per_template
                 $namePrefix = 'fields_translations[' . $lang->code . ']';
                 $langValues = $fieldsTrans[$lang->code] ?? [];
                 ?>
-                <?php if (!empty($fieldDefs)): ?>
-                    <?= \Velk\FieldRenderer::renderFields($fieldDefs, $langValues, $namePrefix, $item?->fields ?? []) ?>
+                <?php if (!empty($translationDefs)): ?>
+                    <?= \Velk\FieldRenderer::renderFields($translationDefs, $langValues, $namePrefix, $item?->fields ?? []) ?>
                 <?php endif; ?>
 
                 <?php if (!empty($seoFields)): ?>

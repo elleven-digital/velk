@@ -159,7 +159,7 @@ final class ItemController
             );
             $contentExisting = ApiInput::carryOver($existing, $oldDefs, $newDefs, $warnings, $body['fields'] ?? [])
                 + array_intersect_key($existing, array_diff_key(ApiFieldInput::leaves($extraDefs), ApiFieldInput::leaves($newDefs)));
-            $packs = ApiInput::carryOverPacks($packs, $oldDefs, $newDefs, $extraDefs);
+            $packs = ApiInput::carryOverPacks($packs, $oldDefs, $newDefs, $hasPage ? $config->seoFields() : []);
         }
 
         $values = null;
@@ -184,7 +184,7 @@ final class ItemController
             $result = ApiTranslations::updates(
                 $body['translations'],
                 $packs,
-                array_merge($contentDefs, $seoDefs),
+                ItemService::fieldDefs($type, $fieldsTemplate, translated: true),
                 $values ?? ($item?->fields ?? [])
             );
             $errors += $result['errors'];

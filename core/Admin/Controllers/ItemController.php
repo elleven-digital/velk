@@ -152,6 +152,8 @@ final class ItemController extends Controller
         // Sellable types get an auto-attached "price" field (same
         // pattern as SEO). Merged into $fieldDefs so it renders inline;
         // on save, ItemService::fieldDefs() builds the same set to collect.
+        // The language tabs don't get it: a price is the same in all of them.
+        $translationDefs = $fieldDefs;
         if (($config['sellable'] ?? false) === true) {
             $fieldDefs = array_merge($fieldDefs, $this->app->config->saleFields());
         }
@@ -193,6 +195,7 @@ final class ItemController extends Controller
 
             // Template, SEO and sale fields, collected together.
             $allDefs = ItemService::fieldDefs($type, $selectedTemplate);
+            $translatedDefs = ItemService::fieldDefs($type, $selectedTemplate, translated: true);
             $values = FieldRenderer::collect($allDefs, $request->post['fields'] ?? []);
             $data['fields'] = $values;
 
@@ -226,7 +229,7 @@ final class ItemController extends Controller
 
                     if (array_key_exists($lang->code, $postedFields)) {
                         // Keep only the fields the translator actually overrode.
-                        $f = FieldRenderer::collectTranslation($allDefs, $postedFields[$lang->code], $values);
+                        $f = FieldRenderer::collectTranslation($translatedDefs, $postedFields[$lang->code], $values);
                         $fieldsUpdates[$lang->code] = $f !== [] ? $f : null;
                     }
                 }
@@ -273,6 +276,7 @@ final class ItemController extends Controller
             'typeConfig' => $config,
             'item' => $item,
             'fieldDefs' => $fieldDefs,
+            'translationDefs' => $translationDefs,
             'seoFields' => $seoFields,
             'taxonomies' => $taxonomies,
             'termOptions' => $termOptions,

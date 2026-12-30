@@ -3779,9 +3779,10 @@ what it wants and PATCH the whole object back:
 ```
 
 - **`fields`** uses the `site.json` names, flat (`group` and `tabs` don't
-  nest). A sellable type's sale fields are in `fields` too. A field with no
-  stored value is left out (not `null`). Keys the `site.json` no longer
-  declares aren't shown.
+  nest). A sellable type's `price` is in `fields` too, and only there: it has
+  no translation, so inside `translations` it is an unknown field (422). A
+  field with no stored value is left out (not `null`). Keys the `site.json` no
+  longer declares aren't shown.
 - **`seo`** holds the built-in SEO fields (`meta_title`, `meta_description`,
   `og_image`), only on types with a page. In `translations` they go inside
   that language's `fields`.
@@ -4174,6 +4175,14 @@ field of that screen (blank = `BRL`). The store uses `store.currency` in
 
 They are independent: a site that sells in dollars and charges subscriptions
 in dollars sets both.
+
+**An item's price is the same in every language.** The checkout has no language
+in its address and charges the default language's price, so the field shows only
+in the default language's tab, and `item_price()` and `field('price')` return
+that one everywhere. Up to v3.11.0 the language tabs accepted another price and
+the page showed it; one still stored in a translation is ignored, and goes away
+on the item's next save. A field called `price` on a type that isn't `sellable`
+is a field like any other, translations included.
 
 A price is typed as people write it (`49,90`, `49.90`, `1.500`, `1,500`) and
 goes to Stripe in the currency's smallest unit: cents for most, the number

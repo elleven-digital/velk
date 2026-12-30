@@ -450,6 +450,36 @@ function its_post(App $app, string $type, ?int $id, array $post): Response
         : $controller->edit($request, ['type' => $type, 'id' => (string) $id]);
 }
 
+test('painel: o preço da loja aparece só no idioma padrão, e um traduzido some ao salvar', function () {
+    $app = its_panel();
+    $prop = new ReflectionProperty(Config::class, 'site');
+    $site = $prop->getValue($app->config);
+    $site['item_types']['post']['sellable'] = true;
+    $site['item_types']['post']['fields'] = [['name' => 'resumo', 'type' => 'text']];
+    $prop->setValue($app->config, $site);
+    $id = sib_item('post', 'caneca');
+    $app->db->query('UPDATE items SET fields = ?, fields_translations = ? WHERE id = ?', [
+        json_encode(['price' => '49,90', 'resumo' => 'Azul']),
+        json_encode(['en' => ['price' => '9,90', 'resumo' => 'Blue']]),
+        $id,
+    ]);
+
+    $path = "/admin/items/post/{$id}";
+    $html = (new ItemController())->edit(new Request('GET', $path, [], [], [], ['REQUEST_URI' => $path], []), ['type' => 'post', 'id' => (string) $id])->getBody();
+    check(str_contains($html, 'name="fields[price]"'), 'aba do idioma padrão');
+    check(str_contains($html, 'name="fields_translations[en][resumo]"'), 'a aba de tradução tem os outros campos');
+    check(!str_contains($html, 'name="fields_translations[en][price]"'), 'aba de tradução sem o preço');
+
+    its_post($app, 'post', $id, [
+        'title' => 'Caneca', 'slug' => 'caneca', 'status' => 'published',
+        'fields' => ['price' => '59,90', 'resumo' => 'Azul'],
+        'fields_translations' => ['en' => ['price' => '9,90', 'resumo' => 'Blue']],
+    ]);
+    $item = Item::find($id);
+    check_same('59,90', $item->fields['price']);
+    check_same(['en' => ['resumo' => 'Blue']], $item->fieldsTranslations);
+});
+
 test('painel: criar item grava título, slug, status e termos e volta para a edição', function () {
     $app = its_panel();
     $cat = sib_term('categoria', 'c1');

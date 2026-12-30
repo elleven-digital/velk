@@ -1658,7 +1658,8 @@ if (!function_exists('item_price')) {
     /**
      * Preço do item: ['amount'=>centavos, 'formatted'=>'R$ ...'] ou null.
      * `amount` vai na menor unidade da moeda da loja, como no Stripe: 1500
-     * ienes são 1500, não 150000.
+     * ienes são 1500, não 150000. É o mesmo em todos os idiomas
+     * (Item::translatedFields).
      */
     function item_price(\Velk\Models\Item $item): ?array
     {

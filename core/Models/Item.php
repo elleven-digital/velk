@@ -522,7 +522,7 @@ final class Item
      */
     public function fieldIn(string $name, string $language, mixed $default = null): mixed
     {
-        $translated = $this->fieldsTranslations[$language][$name] ?? null;
+        $translated = $this->translatedFields($language)[$name] ?? null;
         // Um richtext sem nada escrito (`<p></p>`) conta como não traduzido:
         // o painel gravava isso para toda aba de tradução em branco.
         if ($translated !== null && $translated !== '' && !Richtext::isEmptyDocument($translated)) {
@@ -539,12 +539,29 @@ final class Item
      */
     public function fieldsIn(string $language): array
     {
-        $translated = $this->fieldsTranslations[$language] ?? [];
+        $translated = $this->translatedFields($language);
         if ($translated === []) return $this->fields;
         // Mesma regra de fieldIn(): um richtext sem nada escrito não cobre o
         // valor do idioma padrão.
         $translated = array_filter($translated, static fn($value) => !Richtext::isEmptyDocument($value));
         return array_merge($this->fields, $translated);
+    }
+
+    /**
+     * Os campos traduzidos de um idioma, sem o preço da loja. Ele é um só em
+     * todos os idiomas: o checkout atende num endereço sem idioma e cobra o do
+     * padrão. Até a v3.11.0 a aba de tradução aceitava outro, e a página
+     * mostrava um valor que não era o cobrado.
+     *
+     * @return array<string,mixed>
+     */
+    private function translatedFields(string $language): array
+    {
+        $translated = $this->fieldsTranslations[$language] ?? [];
+        if (isset($translated['price']) && App::instance()->config->isItemTypeSellable($this->type)) {
+            unset($translated['price']);
+        }
+        return $translated;
     }
 
     /**
