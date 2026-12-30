@@ -1147,12 +1147,18 @@ const initSlugify = () => {
   });
 };
 
+// Letras que o NFD não separa em letra + acento. O resto é igual ao
+// `_velk_slug()` do servidor, que é quem decide.
+const SLUG_LETTERS = {
+  ß: 'ss', æ: 'ae', œ: 'oe', ø: 'o', ł: 'l', đ: 'd', ð: 'd', þ: 'th', ı: 'i', ħ: 'h', ŧ: 't', ŋ: 'n',
+};
+
 const slugify = (str) => {
   return str
     .toString()
-    .normalize('NFD').replace(/[̀-ͯ]/g, '')
     .toLowerCase()
-    .trim()
+    .normalize('NFD').replace(/[̀-ͯ]/g, '')
+    .replace(/[ßæœøłđðþıħŧŋ]/g, (letter) => SLUG_LETTERS[letter])
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '') || 'item';
 };

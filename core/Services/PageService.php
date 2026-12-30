@@ -27,23 +27,10 @@ final class PageService
     private const TEMPLATE_MAX = 100;
     private const PARENT_MAX = 200;
 
-    /**
-     * Converte um texto em slug de URL: translitera acentos quando o iconv
-     * existe, minúsculas, o que não for a-z0-9 vira um hífen só, sem hífen
-     * nas pontas. Mesma abordagem do slugify() do Content.
-     */
+    /** O texto como slug de URL; vazio quando não sobra nada (a página exige um). */
     public static function sanitizeSlug(string $s): string
     {
-        $s = trim($s);
-        if (function_exists('iconv')) {
-            $converted = @iconv('UTF-8', 'ASCII//TRANSLIT//IGNORE', $s);
-            if (is_string($converted) && $converted !== '') {
-                $s = $converted;
-            }
-        }
-        $s = strtolower($s);
-        $s = preg_replace('/[^a-z0-9]+/', '-', $s) ?? '';
-        return trim($s, '-');
+        return _velk_slug($s);
     }
 
     /**

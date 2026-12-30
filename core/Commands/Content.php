@@ -638,16 +638,8 @@ final class Content
 
     private static function slugify(string $s): string
     {
-        $s = trim($s);
-        // Transliterate accents → ASCII when iconv is available; fall back to raw.
-        if (function_exists('iconv')) {
-            $tx = @iconv('UTF-8', 'ASCII//TRANSLIT//IGNORE', $s);
-            if ($tx !== false) $s = $tx;
-        }
-        $s = strtolower($s);
-        $s = preg_replace('/[^a-z0-9]+/', '-', $s) ?? '';
-        $s = trim($s, '-');
-        return $s === '' ? 'item-' . substr((string) time(), -6) : $s;
+        $slug = _velk_slug($s);
+        return $slug === '' ? 'item-' . substr((string) time(), -6) : $slug;
     }
 
     /**

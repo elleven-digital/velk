@@ -1263,20 +1263,40 @@ if (!function_exists('human_filesize')) {
 if (!function_exists('slugify')) {
     function slugify(string $value): string
     {
-        $value = trim($value);
-        $value = mb_strtolower($value, 'UTF-8');
-        $map = [
-            'à' => 'a', 'á' => 'a', 'â' => 'a', 'ã' => 'a', 'ä' => 'a',
-            'è' => 'e', 'é' => 'e', 'ê' => 'e', 'ë' => 'e',
-            'ì' => 'i', 'í' => 'i', 'î' => 'i', 'ï' => 'i',
-            'ò' => 'o', 'ó' => 'o', 'ô' => 'o', 'õ' => 'o', 'ö' => 'o',
-            'ù' => 'u', 'ú' => 'u', 'û' => 'u', 'ü' => 'u',
-            'ç' => 'c', 'ñ' => 'n',
-        ];
-        $value = strtr($value, $map);
-        $value = preg_replace('/[^a-z0-9]+/u', '-', $value) ?? '';
-        $value = trim($value, '-');
-        return $value === '' ? 'item' : $value;
+        $slug = _velk_slug($value);
+        return $slug === '' ? 'item' : $slug;
+    }
+}
+
+if (!function_exists('_velk_slug')) {
+    /**
+     * O texto como pedaço de endereço: a-z, 0-9 e hífens; vazio quando não
+     * sobra nada. É a mesma regra para itens, termos, páginas, arquivos e a
+     * CLI, e o `slugify()` do admin.js escreve igual.
+     *
+     * A tabela é nossa de propósito: o iconv responde diferente em cada
+     * servidor ("São" vira "S~ao" no macOS e "S?o" no Linux).
+     */
+    function _velk_slug(string $value): string
+    {
+        static $letters = null;
+        if ($letters === null) {
+            $letters = [];
+            foreach ([
+                'a' => 'àáâãäåāăą', 'ae' => 'æ', 'c' => 'çćĉċč', 'd' => 'ďđð', 'e' => 'èéêëēĕėęě',
+                'g' => 'ĝğġģ', 'h' => 'ĥħ', 'i' => 'ìíîïĩīĭįı', 'j' => 'ĵ', 'k' => 'ķ', 'l' => 'ĺļľŀł',
+                'n' => 'ñńņňŋ', 'o' => 'òóôõöøōŏő', 'oe' => 'œ', 'r' => 'ŕŗř', 's' => 'śŝşšș', 'ss' => 'ß',
+                't' => 'ţťŧț', 'th' => 'þ', 'u' => 'ùúûüũūŭůűų', 'w' => 'ŵ', 'y' => 'ýÿŷ', 'z' => 'źżž',
+            ] as $ascii => $accented) {
+                foreach (mb_str_split($accented, 1, 'UTF-8') as $letter) {
+                    $letters[$letter] = $ascii;
+                }
+            }
+        }
+        $value = strtr(mb_strtolower($value, 'UTF-8'), $letters);
+        // O acento solto (o macOS escreve "ã" como "a" mais o til) some sem virar hífen.
+        $value = preg_replace(['/\p{Mn}+/u', '/[^a-z0-9]+/'], ['', '-'], $value) ?? '';
+        return trim($value, '-');
     }
 }
 
