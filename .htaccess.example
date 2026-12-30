@@ -92,9 +92,11 @@ AddDefaultCharset UTF-8
     SetEnvIf Authorization "(.*)" HTTP_AUTHORIZATION=$1
 </IfModule>
 
-# Defense in depth: deny dotfiles, env files, schema/config files, and the
-# `.example` templates everywhere. These extensions never need to be served.
-<FilesMatch "(^\.|\.(env|json|lock|md|log|ini|sql|bak|swp|orig|yaml|yml|toml|sh|example)$)">
+# Defense in depth: deny dotfiles, env files, schema/config files, database
+# dumps, and the `.example` templates everywhere — and the copies an editor or
+# an FTP client leaves behind (`functions.php~`, `functions.php.old`,
+# `x.phtml`): Apache doesn't run those as PHP, it would send the source code.
+<FilesMatch "(^\.|^LICENSE$|~$|\.(env|json|lock|md|log|ini|sql|bak|old|save|tmp|swp|orig|rej|dist|yaml|yml|toml|sh|inc|php\d+|phtml|phps|phar|example)$|\.(php|sql)\.)">
     <IfModule mod_authz_core.c>
         Require all denied
     </IfModule>

@@ -137,6 +137,26 @@ final class Request
         return $headers;
     }
 
+    /**
+     * O navegador já tem esta versão do arquivo (`If-None-Match`)? A lista
+     * pode trazer várias, com `W/` na frente ou o sufixo que o mod_deflate
+     * põe ao comprimir (`"abc-gzip"`).
+     */
+    public function hasVersion(string $etag): bool
+    {
+        $sent = trim((string) ($this->headers['if-none-match'] ?? ''));
+        if ($sent === '*') {
+            return true;
+        }
+        preg_match_all('/"([^"]*)"/', $sent, $m);
+        foreach ($m[1] as $tag) {
+            if (preg_replace('/-(gzip|br)$/', '', $tag) === trim($etag, '"')) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public function input(string $key, mixed $default = null): mixed
     {
         return $this->post[$key] ?? $this->query[$key] ?? $default;

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 use Velk\Services\MediaService;
 
+require_once dirname(__DIR__, 2) . '/core/helpers.php';
+
 /** Helper: sanitiza e devolve string (falha o teste se virar null). */
 if (!function_exists('sanitize_svg')) {
     function sanitize_svg(string $svg): string
@@ -61,4 +63,52 @@ test('svg: atributos on* e href javascript: continuam stripados; SVG limpo sobre
 test('svg: markup não-parseável vira null (upload rejeitado)', function () {
     check_same(null, MediaService::sanitizeSvgMarkup('isto não é xml <<<'));
     check_same(null, MediaService::sanitizeSvgMarkup(''));
+});
+
+test('svg: esquema de URL disfarçado com tab ou quebra de linha também cai', function () {
+    foreach (["java&#9;script:alert(1)", "java&#10;script:alert(1)", " &#13;javascript:alert(1)", "vb&#9;script:x", "da&#9;ta:text/html,x"] as $url) {
+        $out = sanitize_svg('<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><a href="' . $url . '" xlink:href="' . $url . '"><rect/></a></svg>');
+        check(!str_contains($out, 'href='), $url . ' → ' . $out);
+    }
+});
+
+test('svg: animação que troca o href é removida; a que muda a aparência fica', function () {
+    $svg = static fn(string $anim): string => sanitize_svg('<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><a><rect/>' . $anim . '</a></svg>');
+    foreach (['<animate attributeName="href" values="javascript:alert(1)"/>', '<animate attributeName="xlink:href" to="javascript:alert(1)"/>',
+              '<ANIMATE attributeName=" HREF " from="javascript:alert(1)"/>', '<animateTransform attributeName="href" to="x"/>'] as $anim) {
+        check(stripos($svg($anim), 'animate') === false, $anim);
+    }
+    check(str_contains($svg('<animate attributeName="opacity" from="0" to="1" dur="1s"/>'), 'attributeName="opacity"'));
+    check(str_contains($svg('<animateTransform attributeName="transform" type="rotate" to="360" dur="1s"/>'), 'attributeName="transform"'));
+});
+
+test('svg: foto embutida em <image> continua; outro data: não', function () {
+    $svg = static fn(string $tag): string => sanitize_svg('<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">' . $tag . '</svg>');
+    foreach (['png', 'jpeg', 'jpg', 'gif', 'webp'] as $type) {
+        $data = "data:image/{$type};base64,AAAA";
+        check(str_contains($svg('<image href="' . $data . '"/>'), $data), $type);
+        check(str_contains($svg('<image xlink:href="' . $data . '"/>'), $data), "xlink {$type}");
+    }
+    foreach (['<image href="data:image/svg+xml;base64,AAAA"/>', '<image href="data:text/html,x"/>', '<a href="data:image/png;base64,AAAA"><rect/></a>', '<use href="data:image/png;base64,AAAA#a"/>'] as $tag) {
+        check(!str_contains($svg($tag), 'data:'), $tag);
+    }
+});
+
+test('svg: links e referências normais ficam', function () {
+    foreach (['#recorte', 'https://site.com/x', '/contato', 'mailto:a@b.co'] as $url) {
+        check(str_contains(sanitize_svg('<svg xmlns="http://www.w3.org/2000/svg"><a href="' . $url . '"><rect/></a></svg>'), 'href="' . $url . '"'), $url);
+    }
+});
+
+test('svg: folha de estilo por instrução de processamento é removida', function () {
+    $out = sanitize_svg('<?xml version="1.0"?><?xml-stylesheet type="text/xsl" href="data:text/xml,x"?><svg xmlns="http://www.w3.org/2000/svg"><?php echo 1 ?><rect/></svg>');
+    check(!str_contains($out, 'xml-stylesheet') && !str_contains($out, '<?php'), $out);
+    check(str_contains($out, '<rect'));
+});
+
+test('svg: CSS com o nome escrito em códigos também é reconhecido', function () {
+    foreach (['@\\69mport url(//evil/x.css);', '@\\000069 mport url(//evil/x.css);', 'a{x:url(java\\73 cript:alert(1))}'] as $css) {
+        check(stripos(sanitize_svg('<svg xmlns="http://www.w3.org/2000/svg"><style>' . $css . '</style><rect/></svg>'), '<style') === false, $css);
+        check(stripos(sanitize_svg('<svg xmlns="http://www.w3.org/2000/svg"><rect style="' . $css . '"/></svg>'), 'style=') === false || str_starts_with($css, '@'), $css);
+    }
 });

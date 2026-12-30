@@ -23,9 +23,12 @@ server {
     # Block PHP files inside theme/ — templates are loaded via include only.
     location ~ ^/theme/.*\.php$ { deny all; }
 
-    # Block dotfiles and config-like extensions everywhere
+    # Block dotfiles, config-like extensions and the copies an editor or an
+    # FTP client leaves behind (functions.php~, functions.php.old, dump.sql.gz)
     location ~ /\.(?!well-known) { deny all; }
-    location ~* \.(env|json|lock|md|log|ini|sql|bak|swp|orig|yaml|yml|toml|sh|example)$ { deny all; }
+    location ~* \.(env|json|lock|md|log|ini|sql|bak|old|save|tmp|swp|orig|rej|dist|yaml|yml|toml|sh|inc|phtml|phps|phar|example)$ { deny all; }
+    location ~* (~|\.php\d+|\.(php|sql)\.[^/]*)$ { deny all; }
+    location = /LICENSE { deny all; }
 
     # A .php among the uploads (or `x.php.jpg`) is never run nor served.
     location ~* ^/uploads/.*\.(php\d*|phtml|phps|phar)([./]|$) { return 404; }
@@ -81,11 +84,18 @@ server {
         include fastcgi_params;
     }
 
-    # Long-lived cache for static assets
+    # Long-lived cache for static assets. `try_files` is what lets the admin's
+    # own CSS and JS (/admin/__static/...) reach PHP: they aren't files under
+    # the root. `add_header` here replaces the server-level ones, so they are
+    # repeated.
     location ~* \.(css|js|woff2?|ttf|otf|eot|svg|png|jpe?g|gif|webp|avif|ico)$ {
+        try_files $uri /index.php?$query_string;
         access_log off;
         expires 1M;
         add_header Cache-Control "public, immutable";
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header X-Frame-Options "SAMEORIGIN" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
     }
 
     # Security headers

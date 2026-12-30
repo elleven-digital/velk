@@ -10,14 +10,16 @@ use Velk\Response;
 
 final class AssetController
 {
+    private const MAX_AGE = 86400;
+
     public function css(Request $request, array $params): Response
     {
-        return $this->serve($params['file'] ?? '', 'css', 'text/css; charset=UTF-8');
+        return $this->serve($request, $params['file'] ?? '', 'css', 'text/css; charset=UTF-8');
     }
 
     public function js(Request $request, array $params): Response
     {
-        return $this->serve($params['file'] ?? '', 'js', 'application/javascript; charset=UTF-8');
+        return $this->serve($request, $params['file'] ?? '', 'js', 'application/javascript; charset=UTF-8');
     }
 
     public function font(Request $request, array $params): Response
@@ -31,10 +33,10 @@ final class AssetController
             'otf' => 'font/otf',
             default => 'application/octet-stream',
         };
-        return $this->serve($file, 'fonts', $mime);
+        return $this->serve($request, $file, 'fonts', $mime);
     }
 
-    private function serve(string $filename, string $subdir, string $mime): Response
+    private function serve(Request $request, string $filename, string $subdir, string $mime): Response
     {
         if ($filename === '' || str_contains($filename, '..') || str_contains($filename, '/')) {
             return Response::notFound('Invalid asset path.');
@@ -45,11 +47,8 @@ final class AssetController
             return Response::notFound('Asset not found.');
         }
 
-        $contents = (string) file_get_contents($file);
-        return (new Response())
-            ->status(200)
-            ->header('Content-Type', $mime)
-            ->header('Cache-Control', 'public, max-age=86400')
-            ->body($contents);
+        return $request->hasVersion(Response::fileTag($file))
+            ? Response::notModified($file, self::MAX_AGE)
+            : Response::file($file, $mime, self::MAX_AGE);
     }
 }

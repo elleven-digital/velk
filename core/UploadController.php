@@ -6,6 +6,8 @@ namespace Velk;
 
 final class UploadController
 {
+    private const MAX_AGE = 2592000;
+
     /**
      * A resposta de um GET/HEAD em /uploads/..., ou null se o pedido é outro.
      * Roda antes do banco e da sessão (App::register()): só pode depender do
@@ -50,7 +52,7 @@ final class UploadController
             return Response::notFound();
         }
 
-        return $this->serveFile($file);
+        return $this->serveFile($request, $file);
     }
 
     /**
@@ -93,17 +95,33 @@ final class UploadController
         return [$start, min($end, $fileSize - 1)];
     }
 
-    private function serveFile(string $file): Response
+    private function serveFile(Request $request, string $file): Response
     {
+        if ($request->hasVersion(Response::fileTag($file))) {
+            return Response::notModified($file, self::MAX_AGE);
+        }
+
         $mime = function_exists('mime_content_type')
             ? (mime_content_type($file) ?: 'application/octet-stream')
             : 'application/octet-stream';
         $size = (int) filesize($file);
 
-        $res = (new Response())
-            ->header('Content-Type', $mime)
-            ->header('Cache-Control', 'public, max-age=2592000')
-            ->header('Accept-Ranges', 'bytes');
+        // Vídeo faz seek, e o Safari exige Range. `If-Range` pede a parte só
+        // se o arquivo ainda for o mesmo; mudou, vai inteiro.
+        $ifRange = (string) ($request->headers['if-range'] ?? '');
+        $range = $ifRange === '' || $ifRange === Response::fileTag($file)
+            ? self::parseRange($request->headers['range'] ?? null, $size)
+            : null;
+
+        if ($range === false) {
+            $res = (new Response())->status(416)->header('Content-Range', "bytes */{$size}");
+        } else {
+            $res = Response::file($file, $mime, self::MAX_AGE, $range);
+            if ($range !== null) {
+                $res->status(206)->header('Content-Range', "bytes {$range[0]}-{$range[1]}/{$size}");
+            }
+        }
+        $res->header('Accept-Ranges', 'bytes');
 
         // SVG é o único upload que o navegador EXECUTA quando aberto direto
         // pela URL: é XML com <script>, handlers e href de esquema. O
@@ -116,45 +134,6 @@ final class UploadController
         if ($mime === 'image/svg+xml') {
             $res->header('Content-Security-Policy', 'sandbox');
         }
-
-        $range = self::parseRange($_SERVER['HTTP_RANGE'] ?? null, $size);
-
-        if ($range === false) {
-            return $res->status(416)->header('Content-Range', "bytes */{$size}");
-        }
-
-        if ($range !== null) {
-            [$start, $end] = $range;
-            $length = $end - $start + 1;
-            $res->status(206)->header('Content-Range', "bytes {$start}-{$end}/{$size}");
-        } else {
-            $start = 0;
-            $length = $size;
-            $res->status(200);
-        }
-
-        $res->header('Content-Length', (string) $length);
-
-        // Chunks de 8 KB — vídeo faz seek (Safari exige Range) e nenhum
-        // arquivo é mais carregado inteiro na memória.
-        return $res->stream(function () use ($file, $start, $length): void {
-            $fh = @fopen($file, 'rb');
-            if ($fh === false) {
-                return;
-            }
-            if ($start > 0) {
-                fseek($fh, $start);
-            }
-            $remaining = $length;
-            while ($remaining > 0 && !feof($fh)) {
-                $chunk = fread($fh, (int) min(8192, $remaining));
-                if ($chunk === false || $chunk === '') {
-                    break;
-                }
-                echo $chunk;
-                $remaining -= strlen($chunk);
-            }
-            fclose($fh);
-        });
+        return $res;
     }
 }

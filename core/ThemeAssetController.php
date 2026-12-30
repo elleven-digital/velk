@@ -4,8 +4,24 @@ declare(strict_types=1);
 
 namespace Velk;
 
+/**
+ * Arquivos de `/theme/...` quando não é o servidor web que os entrega: o
+ * `bin/velk serve` e servidores sem as regras de `.htaccess.example` ou
+ * `nginx.conf.example`.
+ */
 final class ThemeAssetController
 {
+    private const MAX_AGE = 86400;
+
+    /**
+     * O que não é do visitante: pasta ou arquivo oculto, PHP (com qualquer
+     * nome que o editor ou o FTP deixem: `functions.php~`, `.php.old`),
+     * configuração, dump e log. A mesma lista está em `.htaccess.example` e
+     * `nginx.conf.example`; aqui o .json fica de fora (uma animação do tema),
+     * menos o site.json.
+     */
+    private const PRIVATE_FILE = '#(^|/)\.|~$|\.(env|lock|md|log|ini|sql|bak|old|save|tmp|swp|orig|rej|dist|yaml|yml|toml|sh|inc|php\d*|phtml|phps|phar|example)$|\.(php|sql)\.[^/]*$#i';
+
     public function serve(Request $request, array $params): Response
     {
         $path = (string) ($params['path'] ?? '');
@@ -24,19 +40,15 @@ final class ThemeAssetController
             return Response::notFound('Theme asset not found.');
         }
 
-        $ext = strtolower(pathinfo($file, PATHINFO_EXTENSION));
-        if ($ext === 'php') {
-            return Response::notFound('PHP files cannot be served as assets.');
+        $relative = str_replace(DIRECTORY_SEPARATOR, '/', substr($file, strlen($themeReal) + 1));
+        if ($relative === 'site.json' || preg_match(self::PRIVATE_FILE, $relative) === 1) {
+            return Response::notFound('Theme asset not found.');
         }
 
-        $mime = self::mimeFor($ext, $file);
-        $contents = (string) file_get_contents($file);
-
-        return (new Response())
-            ->status(200)
-            ->header('Content-Type', $mime)
-            ->header('Cache-Control', 'public, max-age=86400')
-            ->body($contents);
+        if ($request->hasVersion(Response::fileTag($file))) {
+            return Response::notModified($file, self::MAX_AGE);
+        }
+        return Response::file($file, self::mimeFor(strtolower(pathinfo($file, PATHINFO_EXTENSION)), $file), self::MAX_AGE);
     }
 
     private static function mimeFor(string $ext, string $file): string

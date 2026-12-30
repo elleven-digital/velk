@@ -39,6 +39,59 @@ final class Response
         return $this;
     }
 
+    /**
+     * Um arquivo do disco, em pedaços de 8 KB (nunca inteiro na memória), com
+     * a ETag que deixa a próxima visita receber só um 304 (ver
+     * Request::hasVersion()).
+     *
+     * @param array{0:int,1:int}|null $range primeiro e último byte; null = o arquivo todo
+     */
+    public static function file(string $file, string $mime, int $maxAge, ?array $range = null): Response
+    {
+        [$start, $end] = $range ?? [0, (int) filesize($file) - 1];
+        $length = $end - $start + 1;
+
+        return (new self())
+            ->header('Content-Type', $mime)
+            ->header('Cache-Control', 'public, max-age=' . $maxAge)
+            ->header('ETag', self::fileTag($file))
+            ->header('Content-Length', (string) $length)
+            ->stream(static function () use ($file, $start, $length): void {
+                $fh = @fopen($file, 'rb');
+                if ($fh === false) {
+                    return;
+                }
+                if ($start > 0) {
+                    fseek($fh, $start);
+                }
+                $remaining = $length;
+                while ($remaining > 0 && !feof($fh)) {
+                    $chunk = fread($fh, (int) min(8192, $remaining));
+                    if ($chunk === false || $chunk === '') {
+                        break;
+                    }
+                    echo $chunk;
+                    $remaining -= strlen($chunk);
+                }
+                fclose($fh);
+            });
+    }
+
+    /** Muda quando o arquivo muda de tamanho ou de data. */
+    public static function fileTag(string $file): string
+    {
+        return sprintf('"%x-%x"', (int) filemtime($file), (int) filesize($file));
+    }
+
+    /** "A sua cópia ainda vale": sem conteúdo, e a validade recomeça. */
+    public static function notModified(string $file, int $maxAge): Response
+    {
+        return (new self())
+            ->status(304)
+            ->header('Cache-Control', 'public, max-age=' . $maxAge)
+            ->header('ETag', self::fileTag($file));
+    }
+
     public static function html(string $body, int $status = 200): Response
     {
         return (new self())

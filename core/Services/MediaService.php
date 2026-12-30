@@ -289,10 +289,12 @@ final class MediaService
      * Remove elementos perigosos (case-insensitive — nomes de elemento SVG
      * são case-sensitive no XML, mas viram case-insensitive quando um tema
      * faz INLINE do SVG num documento HTML, onde <SCRIPT> executa), qualquer
-     * handler on*, href/xlink:href com javascript:/vbscript:/data:, e style
-     * com expression()/javascript:/behavior:. `<style>` é removido inteiro
-     * (um ícone enviado não tem por que carregar CSS do autor). XXE fica
-     * fechado: LIBXML_NONET e SEM LIBXML_NOENT; o DOCTYPE é removido.
+     * handler on*, href/xlink:href que is_safe_url() recusa (a exceção é a
+     * foto embutida num <image>), animação que troca o href, e style com
+     * expression()/javascript:/behavior:. `<style>` só cai com um padrão
+     * perigoso dentro. XXE fica fechado: LIBXML_NONET e SEM LIBXML_NOENT; o
+     * DOCTYPE e as instruções de processamento (`<?xml-stylesheet`, `<?php`)
+     * são removidos.
      */
     public static function sanitizeSvgMarkup(string $content): ?string
     {
@@ -319,6 +321,10 @@ final class MediaService
         if ($dom->doctype !== null) {
             $dom->removeChild($dom->doctype);
         }
+        $xpath = new \DOMXPath($dom);
+        foreach ($xpath->query('//processing-instruction()') ?: [] as $node) {
+            $node->parentNode?->removeChild($node);
+        }
 
         // 1. Remove elementos perigosos independentemente de atributos.
         //    `foreignObject` embute HTML arbitrário. A comparação é
@@ -332,13 +338,27 @@ final class MediaService
         ];
         $upper = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
         $lower = 'abcdefghijklmnopqrstuvwxyz';
-        $xpath = new \DOMXPath($dom);
         foreach ($dangerousTags as $tag) {
             $q = "//*[translate(local-name(),'{$upper}','{$lower}')='{$tag}']";
             foreach ($xpath->query($q) ?: [] as $node) {
                 if ($node->parentNode !== null) {
                     $node->parentNode->removeChild($node);
                 }
+            }
+        }
+        // Uma animação pode escrever no href do elemento onde está — e o valor
+        // dela não passa pela checagem do href, abaixo. As outras (opacidade,
+        // transformação) são desenho e ficam.
+        $animations = "//*[starts-with(translate(local-name(),'{$upper}','{$lower}'),'animate')]";
+        foreach ($xpath->query($animations) ?: [] as $node) {
+            $target = '';
+            foreach ($node->attributes as $attr) {
+                if (strtolower($attr->name) === 'attributename') {
+                    $target = strtolower(trim($attr->value));
+                }
+            }
+            if ($target === 'href' || str_ends_with($target, ':href')) {
+                $node->parentNode?->removeChild($node);
             }
         }
 
@@ -350,7 +370,7 @@ final class MediaService
         $cssDanger = ['javascript:', 'vbscript:', 'expression(', 'behavior:', '-moz-binding', '@import'];
         $styleQ = "//*[translate(local-name(),'{$upper}','{$lower}')='style']";
         foreach ($xpath->query($styleQ) ?: [] as $styleEl) {
-            $css = strtolower($styleEl->textContent);
+            $css = self::plainCss($styleEl->textContent);
             foreach ($cssDanger as $needle) {
                 if (str_contains($css, $needle)) {
                     if ($styleEl->parentNode !== null) {
@@ -374,7 +394,6 @@ final class MediaService
             foreach ($attrs as $attr) {
                 $localName = strtolower($attr->localName ?? $attr->name);
                 $value = trim($attr->value);
-                $valueLower = strtolower($value);
 
                 $strip = false;
 
@@ -383,23 +402,21 @@ final class MediaService
                     $strip = true;
                 }
 
-                // 2b. href/xlink:href com esquema de execução de código.
-                if (in_array($localName, ['href', 'xlink:href'], true)) {
-                    if (
-                        str_starts_with($valueLower, 'javascript:')
-                        || str_starts_with($valueLower, 'vbscript:')
-                        || str_starts_with($valueLower, 'data:')
-                    ) {
-                        $strip = true;
-                    }
+                // 2b. href/xlink:href com esquema de execução de código. A foto
+                //     embutida é como o Figma e o Illustrator exportam um
+                //     desenho com imagem dentro: num <image> ela só é desenhada.
+                if (in_array($localName, ['href', 'xlink:href'], true) && !is_safe_url($value)) {
+                    $strip = strtolower($element->localName) !== 'image'
+                        || preg_match('#^data:image/(png|jpe?g|gif|webp)[;,]#i', $value) !== 1;
                 }
 
                 // 2c. atributo style com padrões de execução de código.
                 if ($localName === 'style') {
+                    $css = self::plainCss($value);
                     if (
-                        str_contains($valueLower, 'javascript:')
-                        || str_contains($valueLower, 'expression(')
-                        || str_contains($valueLower, 'behavior:')
+                        str_contains($css, 'javascript:')
+                        || str_contains($css, 'expression(')
+                        || str_contains($css, 'behavior:')
                     ) {
                         $strip = true;
                     }
@@ -418,6 +435,20 @@ final class MediaService
         // 3. Regrava. saveXML() devolve false em falha (muito raro).
         $sanitized = $dom->saveXML();
         return is_string($sanitized) && $sanitized !== '' ? $sanitized : null;
+    }
+
+    /**
+     * O CSS em minúsculas e com os códigos (`\69` = i) trocados pelas letras,
+     * como o navegador o lê: sem isso "@\69mport" passaria pela busca.
+     */
+    private static function plainCss(string $css): string
+    {
+        $plain = preg_replace_callback(
+            '/\\\\([0-9a-f]{1,6})\s?/i',
+            static fn(array $m): string => (string) mb_chr((int) hexdec($m[1]), 'UTF-8'),
+            $css
+        );
+        return strtolower((string) $plain);
     }
 
     private function uniqueFilename(string $name): string
