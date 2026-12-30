@@ -33,7 +33,7 @@ $isNew = $language === null;
         <div class="field">
             <label class="field__label" for="label"><?= __('forms.col_name') ?> <span class="field__required">*</span></label>
             <div class="field__control">
-                <input class="input" type="text" name="label" id="label" value="<?= e($values['label']) ?>" placeholder="<?= __('languages.label_placeholder') ?>" required>
+                <input class="input" type="text" name="label" id="label" maxlength="100" value="<?= e($values['label']) ?>" placeholder="<?= __('languages.label_placeholder') ?>" required>
             </div>
             <p class="field__help"><?= __('languages.field_label_help') ?></p>
             <?php if (!empty($errors['label'])): ?>

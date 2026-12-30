@@ -29,7 +29,7 @@ $currentLocale = $values['locale'] ?? '';
         <div class="field">
             <label class="field__label" for="name"><?= __('forms.col_name') ?> <span class="field__required">*</span></label>
             <div class="field__control">
-                <input class="input" type="text" name="name" id="name" value="<?= e($values['name']) ?>" required autofocus>
+                <input class="input" type="text" name="name" id="name" maxlength="255" value="<?= e($values['name']) ?>" required autofocus>
             </div>
             <?php if (!empty($errors['name'])): ?>
                 <p class="field__help" style="color:var(--danger)"><?= e($errors['name']) ?></p>

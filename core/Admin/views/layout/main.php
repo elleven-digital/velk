@@ -20,7 +20,7 @@ $taxonomies = $config->taxonomies();
 $currentPath = $_SERVER['REQUEST_URI'] ?? '';
 $currentPathOnly = parse_url($currentPath, PHP_URL_PATH) ?: '';
 $isActive = function (string $needle) use ($currentPathOnly): bool {
-    return $needle !== '' && str_starts_with($currentPathOnly, $needle);
+    return $currentPathOnly === $needle || str_starts_with($currentPathOnly, $needle . '/');
 };
 $isExact = function (string $needle) use ($currentPathOnly): bool {
     return $currentPathOnly === $needle || $currentPathOnly === $needle . '/';

@@ -57,7 +57,7 @@ if ($categories === []) {
             <div class="field" style="flex:2">
                 <label class="field__label" for="label"><?= __('scripts.field_label') ?> <span class="field__required">*</span></label>
                 <div class="field__control">
-                    <input class="input" type="text" name="label" id="label" value="<?= e((string) $values['label']) ?>" placeholder="<?= __('scripts.field_label_placeholder') ?>">
+                    <input class="input" type="text" name="label" id="label" maxlength="191" value="<?= e((string) $values['label']) ?>" placeholder="<?= __('scripts.field_label_placeholder') ?>">
                 </div>
                 <?php if (isset($errors['label'])): ?><p class="field__error"><?= e($errors['label']) ?></p><?php endif; ?>
                 <p class="field__help"><?= __('scripts.field_label_help') ?></p>

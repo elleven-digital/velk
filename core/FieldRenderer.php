@@ -231,7 +231,7 @@ final class FieldRenderer
             'text' => self::renderInput('text', $inputName, $inputId, $value, $field),
             'email' => self::renderInput('email', $inputName, $inputId, $value, $field),
             'url' => self::renderInput('url', $inputName, $inputId, $value, $field),
-            'number' => self::renderInput('number', $inputName, $inputId, $value, $field),
+            'number' => self::renderInput('number', $inputName, $inputId, $value, ['__attrs' => ' step="any"'] + $field),
             'date' => self::renderInput('date', $inputName, $inputId, $value, $field),
             'textarea' => self::renderTextarea($inputName, $inputId, $value, $field),
             'richtext' => self::renderRichText($inputName, $inputId, $value, $field),
@@ -265,7 +265,13 @@ final class FieldRenderer
             if (!empty($field['__hidden'])) {
                 $conditional .= ' hidden';
             }
-            if (!empty($field['__required_original'])) {
+            // Só no campo de um controle: o JS exige tudo o que houver dentro
+            // do campo marcado — num repetidor, os opcionais; num sim/não, o
+            // sim; num texto rico, um textarea que ninguém vê.
+            $plain = !in_array($type, [
+                'richtext', 'image', 'file', 'gallery', 'boolean', 'repeater', 'flexible', 'link', 'item', 'form',
+            ], true);
+            if ($plain && !empty($field['__required_original'])) {
                 $conditional .= ' data-required-when-visible="1"';
             }
         }
@@ -326,7 +332,8 @@ final class FieldRenderer
 
             $result[$name] = match ($type) {
                 'boolean' => !empty($raw) && $raw !== '0',
-                'number' => $raw === null || $raw === '' ? null : (is_numeric($raw) ? $raw + 0 : null),
+                // 1e400 viraria INF, que o json_encode() não grava.
+                'number' => is_numeric($raw) && is_finite((float) $raw) ? $raw + 0 : null,
                 'repeater' => self::collectRepeater($field, $raw),
                 'flexible' => self::collectFlexible($field, $raw),
                 'gallery' => self::collectGallery($raw),
@@ -946,10 +953,11 @@ final class FieldRenderer
     {
         $rows = (int) ($field['rows'] ?? 4);
         return sprintf(
-            '<textarea class="input input--textarea" name="%s" id="%s" rows="%d">%s</textarea>',
+            '<textarea class="input input--textarea" name="%s" id="%s" rows="%d"%s>%s</textarea>',
             e($name),
             e($id),
             $rows,
+            !empty($field['required']) ? ' required' : '',
             e($value)
         );
     }
@@ -1287,7 +1295,8 @@ final class FieldRenderer
             $empty = !empty($field['placeholder']) ? (string) $field['placeholder'] : null;
         }
 
-        $html = '<select class="input input--select" name="' . e($name) . '" id="' . e($id) . '">';
+        $required = !empty($field['required']) ? ' required' : '';
+        $html = '<select class="input input--select" name="' . e($name) . '" id="' . e($id) . '"' . $required . '>';
         if ($empty !== null) {
             $html .= '<option value="">' . e($empty) . '</option>';
         }

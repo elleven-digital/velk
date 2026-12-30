@@ -1167,7 +1167,7 @@ if (!function_exists('image_url')) {
                 return $value['url'];
             }
             if (isset($value['filename']) && is_string($value['filename'])) {
-                return '/uploads/' . ltrim($value['filename'], '/');
+                return base_path() . '/uploads/' . ltrim($value['filename'], '/');
             }
         }
 
@@ -1905,19 +1905,13 @@ if (!function_exists('_velk_request_path')) {
     {
         $app = \Velk\App::instance();
         $rawPath = explode('?', $_SERVER['REQUEST_URI'] ?? '/', 2)[0];
-        $base = $app->basePath;
-        if ($base !== '' && str_starts_with($rawPath, $base)) {
-            $rawPath = substr($rawPath, strlen($base));
-        }
+        $path = \Velk\Request::stripBasePath($rawPath, $app->basePath);
         $currentLang = $app->i18n->current();
         if ($currentLang !== $app->config->defaultLanguage()) {
-            $currentRow = \Velk\Models\Language::find($currentLang);
-            if ($currentRow !== null && $currentRow->urlPrefix !== null
-                && str_starts_with($rawPath, $currentRow->urlPrefix)) {
-                $rawPath = substr($rawPath, strlen($currentRow->urlPrefix));
-            }
+            $prefix = (string) \Velk\Models\Language::find($currentLang)?->urlPrefix;
+            $path = \Velk\Request::stripBasePath($path, $prefix);
         }
-        return '/' . trim($rawPath, '/');
+        return $path;
     }
 }
 
