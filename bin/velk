@@ -13,6 +13,9 @@ require_once $rootPath . '/core/Bootstrap.php';
 
 $args = array_slice($argv, 1);
 $command = $args[0] ?? 'help';
+if (in_array($command, ['--help', '-h'], true)) {
+    $command = 'help';
+}
 $rest = array_slice($args, 1);
 
 // Parse --key=value flags from $rest
@@ -62,7 +65,7 @@ $commands = [
         echo "  item:list <type>                     List items (filter --status, --search, --limit)\n";
         echo "  item:get <type> <slug-or-id>         Get a single item as JSON\n";
         echo "  item:create <type> --json=<JSON>     Create a new item (JSON or --json-stdin)\n";
-        echo "  item:update <type> <slug> --json=… Partial update (merges into fields)\n";
+        echo "  item:update <type> <slug> --json=…   Partial update (merges into fields)\n";
         echo "  item:publish <type> <slug>           Set status=published, stamp published_at\n";
         echo "  item:unpublish <type> <slug>         Set status=draft\n";
         echo "  item:delete <type> <slug> --confirm  Delete an item (destructive)\n";
