@@ -144,10 +144,9 @@ final class ItemService
             $payload['published_at'] = $publishedAt;
         }
 
+        VariantService::ensureForFields(self::fieldDefs($type, $template), (array) ($data['fields'] ?? []), (array) ($data['fields_translations'] ?? []));
         if (array_key_exists('fields', $data)) {
-            $fields = (array) $data['fields'];
-            VariantService::ensureForFields(self::fieldDefs($type, $template), $fields);
-            $payload['fields'] = $fields;
+            $payload['fields'] = (array) $data['fields'];
         }
 
         foreach (['title_translations' => 'titleTranslations', 'slug_translations' => 'slugTranslations', 'fields_translations' => 'fieldsTranslations'] as $key => $property) {

@@ -179,12 +179,9 @@ final class PageService
             throw new ValidationException($errors);
         }
 
-        $fields = $page->fields;
-        if (array_key_exists('fields', $data)) {
-            $fields = (array) $data['fields'];
-            $defs = self::fieldDefs((array) ($config->pageTemplate($template)['fields'] ?? []));
-            VariantService::ensureForFields($defs, $fields);
-        }
+        $fields = array_key_exists('fields', $data) ? (array) $data['fields'] : $page->fields;
+        $defs = self::fieldDefs((array) ($config->pageTemplate($template)['fields'] ?? []));
+        VariantService::ensureForFields($defs, $fields, (array) ($data['fields_translations'] ?? []));
 
         $saved = $page->saveCustom($title, $slug, $template, $fields, $parent === '' ? null : $parent, $maps ?? []);
         return new PageSaveResult($saved, SlugConflicts::forPage($saved->key, $config));
@@ -214,12 +211,9 @@ final class PageService
 
         $maps = self::translationMaps($existing, $data);
 
-        $fields = $existing?->fields ?? [];
-        if (array_key_exists('fields', $data)) {
-            $fields = (array) $data['fields'];
-            $defs = self::fieldDefs((array) ($config['fields'] ?? []));
-            VariantService::ensureForFields($defs, $fields);
-        }
+        $fields = array_key_exists('fields', $data) ? (array) $data['fields'] : ($existing?->fields ?? []);
+        $defs = self::fieldDefs((array) ($config['fields'] ?? []));
+        VariantService::ensureForFields($defs, $fields, (array) ($data['fields_translations'] ?? []));
 
         $label = (string) ($config['label'] ?? $key);
         $app->db->transaction(function () use ($key, $label, $fields, $maps): void {

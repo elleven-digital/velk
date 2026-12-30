@@ -28,7 +28,7 @@ final class OptionService
         }
 
         $fieldDefs = $config->resolveFields((array) ($pageDef['fields'] ?? []));
-        VariantService::ensureForFields($fieldDefs, $values);
+        VariantService::ensureForFields($fieldDefs, $values, $translationUpdates);
         Option::setGroup($key, $values);
 
         // Um grupo `translatable: false` (o de assinaturas) não grava traduções.

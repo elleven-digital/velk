@@ -112,11 +112,10 @@ final class TermService
             $payload['slug'] = $unique;
         }
 
+        $defs = $app->config->resolveFields(TemplateResolver::fieldsFor($config, $template));
+        VariantService::ensureForFields($defs, (array) ($data['fields'] ?? []), (array) ($data['fields_translations'] ?? []));
         if (array_key_exists('fields', $data)) {
-            $fields = (array) $data['fields'];
-            $defs = $app->config->resolveFields(TemplateResolver::fieldsFor($config, $template));
-            VariantService::ensureForFields($defs, $fields);
-            $payload['fields'] = $fields;
+            $payload['fields'] = (array) $data['fields'];
         }
 
         foreach (['name_translations' => 'nameTranslations', 'slug_translations' => 'slugTranslations', 'fields_translations' => 'fieldsTranslations'] as $key => $property) {

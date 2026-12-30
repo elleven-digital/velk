@@ -41,6 +41,9 @@ final class ImageVariantService
      */
     private const GIF_CLEAR = 0x7F000000;
 
+    /** Até onde `roomFor()` sobe o memory_limit: cabe uma foto de uns 50 MP. */
+    private const MEMORY_CAP = 256 * 1024 * 1024;
+
     /**
      * Calcula o retângulo de origem + tamanho de destino para
      * `imagecopyresampled($dst, $src, 0, 0, srcX, srcY, dstW, dstH, srcW, srcH)`.
@@ -146,7 +149,8 @@ final class ImageVariantService
      *   `sealGifTransparency()`. GIF animado não gera variante (devolve
      *   `false`, sem tocar no destino): o GD só grava um quadro, então o
      *   original segue servindo, com a animação.
-     * - JPEG: não tem conceito de transparência — canvas opaco comum.
+     * - JPEG: não tem conceito de transparência — canvas opaco comum. A
+     *   foto gravada deitada, com a marca EXIF que manda girar, sai em pé.
      *
      * Nunca lança — qualquer falha (GD ausente, origem ilegível, tipo não
      * suportado, escrita malsucedida) devolve `false`.
@@ -178,13 +182,26 @@ final class ImageVariantService
             return false;
         }
 
-        $src = self::loadImage($srcPath, $type);
-        if ($src === false) {
-            return false;
+        // Foto deitada (5 a 8): a caixa deita junto, e no fim só o resultado,
+        // que é pequeno, é girado.
+        $orientation = $type === IMAGETYPE_JPEG ? self::orientation($srcPath) : 1;
+        if ($orientation >= 5) {
+            [$boxW, $boxH] = [$boxH, $boxW];
         }
 
         $geom = self::targetGeometry((int) $srcW, (int) $srcH, $boxW, $boxH, $fit);
         if ($geom['dstW'] < 1 || $geom['dstH'] < 1) {
+            return false;
+        }
+
+        // 4 bytes por pixel; o PNG é lido inteiro numa segunda cópia.
+        $bytes = $srcW * $srcH * ($type === IMAGETYPE_PNG ? 8 : 4) + $geom['dstW'] * $geom['dstH'] * 8;
+        if (!self::roomFor($bytes)) {
+            return false;
+        }
+
+        $src = self::loadImage($srcPath, $type);
+        if ($src === false) {
             return false;
         }
 
@@ -224,13 +241,88 @@ final class ImageVariantService
             }
         }
 
+        // imagerotate() gira no sentido anti-horário.
+        $angle = [3 => 180, 5 => -90, 6 => -90, 7 => 90, 8 => 90][$orientation] ?? 0;
+        if ($angle !== 0) {
+            $dst = imagerotate($dst, $angle, 0);
+            if ($dst === false) {
+                return false;
+            }
+        }
+        if (in_array($orientation, [2, 4, 5, 7], true)) {
+            imageflip($dst, $orientation === 4 ? IMG_FLIP_VERTICAL : IMG_FLIP_HORIZONTAL);
+        }
+
         @mkdir(dirname($destPath), 0775, true);
 
         // Nota: sem imagedestroy($src)/imagedestroy($dst) — desde o PHP 8.0
         // GdImage é um objeto comum, contado por referência; a função virou
         // no-op e o PHP 8.5 já marca a chamada como deprecated. $src/$dst
         // são liberados sozinhos ao sair de escopo (todo `return` acima).
-        return self::saveImage($dst, $destPath, $type);
+        //
+        // Grava ao lado e troca de uma vez: quem só confere se o arquivo
+        // existe (VariantService) guardaria para sempre uma imagem cortada
+        // no meio por falta de tempo ou de disco.
+        $tmpPath = $destPath . '.' . bin2hex(random_bytes(4)) . '.tmp';
+        if (self::saveImage($dst, $tmpPath, $type) && (int) @filesize($tmpPath) > 0 && @rename($tmpPath, $destPath)) {
+            return true;
+        }
+        @unlink($tmpPath);
+        return false;
+    }
+
+    /**
+     * A marca EXIF de um JPEG que diz como mostrar a foto: 1 (como está) a
+     * 8; de 5 em diante ela está gravada deitada. Sem marca, ou com o EXIF
+     * estragado, 1.
+     *
+     * Lida à mão porque a extensão exif falta em muita hospedagem.
+     */
+    public static function orientation(string $path): int
+    {
+        $head = (string) @file_get_contents($path, false, null, 0, 256 * 1024);
+        $number = static function (string $format, string $from, int $at): int {
+            $size = ctype_upper($format) ? 4 : 2; // N e V têm 4 bytes; n e v, 2
+            $bytes = substr($from, $at, $size);
+            return strlen($bytes) === $size ? unpack($format, $bytes)[1] : 0;
+        };
+
+        // Os blocos do cabeçalho: FF, tipo, tamanho. O EXIF é o APP1 (E1).
+        for ($at = 2; substr($head, $at, 1) === "\xFF" && ($size = $number('n', $head, $at + 2)) >= 2; $at += 2 + $size) {
+            if (substr($head, $at + 1, 1) !== "\xE1" || substr($head, $at + 4, 6) !== "Exif\0\0") {
+                continue;
+            }
+            $tiff = substr($head, $at + 10, $size - 8);
+            [$short, $long] = str_starts_with($tiff, 'II') ? ['v', 'V'] : ['n', 'N'];
+            $list = $number($long, $tiff, 4);
+            $count = $number($short, $tiff, $list);
+            for ($entry = $list + 2; $count > 0; $count--, $entry += 12) {
+                if ($number($short, $tiff, $entry) === 0x0112) {
+                    $value = $number($short, $tiff, $entry + 8);
+                    return $value >= 1 && $value <= 8 ? $value : 1;
+                }
+            }
+            return 1;
+        }
+        return 1;
+    }
+
+    /**
+     * Cabem mais `$bytes` na memória do PHP? Se faltar, tenta subir o limite
+     * até MEMORY_CAP.
+     *
+     * O GD que vem com o PHP gasta dessa memória, e estourá-la não é um erro
+     * que se possa tratar: o envio morria no meio, com o arquivo no disco e
+     * fora da biblioteca. Sem variante, o original serve.
+     */
+    private static function roomFor(int $bytes): bool
+    {
+        $limit = ini_parse_quantity((string) ini_get('memory_limit'));
+        $needed = memory_get_usage(true) + $bytes + 4 * 1024 * 1024;
+        if ($limit <= 0 || $needed <= $limit) {
+            return true;
+        }
+        return $needed <= self::MEMORY_CAP && @ini_set('memory_limit', (string) $needed) !== false;
     }
 
     /** PNG/WebP: canal alpha real — canvas truecolor totalmente transparente antes do resample. */

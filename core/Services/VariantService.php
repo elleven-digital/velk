@@ -43,14 +43,20 @@ final class VariantService
      * Idempotente: um arquivo de variante já existente NUNCA é
      * regenerado — só o `is_file()` decide, sem comparar mtime/hash da
      * origem (mesma política simples do thumb global no upload).
+     *
+     * `$translations`: os mesmos campos por idioma (null = idioma removido).
+     * A imagem trocada só numa tradução também precisa das variantes.
      */
-    public static function ensureForFields(array $defs, array $values): void
+    public static function ensureForFields(array $defs, array $values, array $translations = []): void
     {
         if (!ImageVariantService::gdAvailable()) {
             return;
         }
 
         $jobs = self::collectJobs($defs, $values);
+        foreach ($translations as $translated) {
+            self::mergeJobs($jobs, self::collectJobs($defs, $translated));
+        }
         if ($jobs === []) {
             return;
         }

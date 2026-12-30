@@ -104,73 +104,67 @@ final class MediaService
 
         $base = preg_replace('/\.[^.]+$/', '', $originalName) ?? $originalName;
         $base = \slugify($base);
-        $filename = $this->uniqueFilename($base . '.' . $ext);
 
         $uploadsPath = App::instance()->config->path('uploads');
         if (!is_dir($uploadsPath)) {
             @mkdir($uploadsPath, 0775, true);
             @chmod($uploadsPath, 0775);
         }
+        $filename = $this->uniqueFilename($base . '.' . $ext);
         $destPath = $uploadsPath . '/' . $filename;
+        $thumbPath = ImageVariantService::variantPath($uploadsPath, 'thumb', $filename);
 
-        if (is_uploaded_file($tmp)) {
-            if (!move_uploaded_file($tmp, $destPath)) {
+        try {
+            if (!(is_uploaded_file($tmp) ? move_uploaded_file($tmp, $destPath) : copy($tmp, $destPath))) {
                 throw new \RuntimeException('Não foi possível salvar o arquivo.');
             }
-        } else {
-            if (!copy($tmp, $destPath)) {
-                throw new \RuntimeException('Não foi possível salvar o arquivo.');
-            }
-        }
 
-        // Sanitize SVG before any reference reaches the DB.
-        //
-        // SVG files served with Content-Type: image/svg+xml render as
-        // active content in the browser — any <script>, on* event
-        // handler, or javascript: URI inside would execute in the site's
-        // origin (stored XSS). We strip dangerous elements/attributes
-        // server-side so the file on disk is safe to serve. If the SVG
-        // can't be parsed (broken XML, malicious payload disguised as
-        // SVG), the upload is rejected entirely.
-        if ($mime === 'image/svg+xml') {
-            if (!$this->sanitizeSvg($destPath)) {
-                @unlink($destPath);
+            // Sanitize SVG before any reference reaches the DB.
+            //
+            // SVG files served with Content-Type: image/svg+xml render as
+            // active content in the browser — any <script>, on* event
+            // handler, or javascript: URI inside would execute in the site's
+            // origin (stored XSS). We strip dangerous elements/attributes
+            // server-side so the file on disk is safe to serve. If the SVG
+            // can't be parsed (broken XML, malicious payload disguised as
+            // SVG), the upload is rejected entirely.
+            if ($mime === 'image/svg+xml' && !$this->sanitizeSvg($destPath)) {
                 throw new \RuntimeException(
                     'SVG inválido ou contém conteúdo não permitido (script, eventos, URIs javascript:).'
                 );
             }
-        }
 
-        $width = null;
-        $height = null;
-        if (str_starts_with($mime, 'image/') && $mime !== 'image/svg+xml') {
-            $info = @getimagesize($destPath);
-            if (is_array($info)) {
-                $width = (int) $info[0];
-                $height = (int) $info[1];
+            $width = null;
+            $height = null;
+            if (str_starts_with($mime, 'image/') && $mime !== 'image/svg+xml') {
+                $info = @getimagesize($destPath);
+                if (is_array($info)) {
+                    [$width, $height] = [(int) $info[0], (int) $info[1]];
+                    // Foto gravada deitada: vale a medida de como ela aparece.
+                    if ($mime === 'image/jpeg' && ImageVariantService::orientation($destPath) >= 5) {
+                        [$width, $height] = [$height, $width];
+                    }
+                }
+
+                // Thumb global best-effort pra prévia pequena no admin. Nunca
+                // derruba o upload: sem GD, ou se não der, o original serve.
+                ImageVariantService::generate($destPath, $thumbPath, ImageVariantService::THUMB_BOX, ImageVariantService::THUMB_BOX, 'contain');
             }
-        }
 
-        // Thumb global best-effort pra prévia pequena no admin. Nunca
-        // derruba o upload: generate() já não lança (ver ImageVariantService),
-        // o try/catch aqui é só cinto-e-suspensório.
-        if (str_starts_with($mime, 'image/') && $mime !== 'image/svg+xml' && ImageVariantService::gdAvailable()) {
-            try {
-                $thumbDest = ImageVariantService::variantPath($uploadsPath, 'thumb', $filename);
-                ImageVariantService::generate($destPath, $thumbDest, ImageVariantService::THUMB_BOX, ImageVariantService::THUMB_BOX, 'contain');
-            } catch (\Throwable $e) {
-                error_log('[Velk] thumb generation failed: ' . $e->getMessage());
-            }
+            return Media::create([
+                'filename' => $filename,
+                'original_name' => $originalName,
+                'mime' => $mime,
+                'size' => $size,
+                'width' => $width,
+                'height' => $height,
+            ]);
+        } catch (\Throwable $e) {
+            // Sem registro na biblioteca, o arquivo ficaria perdido no disco.
+            @unlink($destPath);
+            @unlink($thumbPath);
+            throw $e;
         }
-
-        return Media::create([
-            'filename' => $filename,
-            'original_name' => $originalName,
-            'mime' => $mime,
-            'size' => $size,
-            'width' => $width,
-            'height' => $height,
-        ]);
     }
 
     /**
@@ -451,22 +445,30 @@ final class MediaService
         return strtolower((string) $plain);
     }
 
+    /**
+     * Um nome livre na pasta de uploads, já reservado com um arquivo vazio:
+     * o iPhone chama toda foto de "image.jpg", e dois envios ao mesmo tempo
+     * escolhiam o mesmo nome, um por cima do outro.
+     */
     private function uniqueFilename(string $name): string
     {
         $uploadsPath = App::instance()->config->path('uploads');
-        if (!is_file($uploadsPath . '/' . $name)) {
-            return $name;
-        }
         $info = pathinfo($name);
-        $base = $info['filename'];
-        $ext = isset($info['extension']) ? '.' . $info['extension'] : '';
-        $i = 1;
-        while (true) {
-            $candidate = $base . '-' . $i . $ext;
-            if (!is_file($uploadsPath . '/' . $candidate)) {
+        for ($i = 0; ; $i++) {
+            $candidate = $i === 0 ? $name : $info['filename'] . '-' . $i . '.' . ($info['extension'] ?? '');
+            $path = $uploadsPath . '/' . $candidate;
+            if (file_exists($path)) {
+                continue;
+            }
+            $handle = @fopen($path, 'x'); // só cria se ninguém criou antes
+            if ($handle !== false) {
+                fclose($handle);
                 return $candidate;
             }
-            $i++;
+            clearstatcache(true, $path);
+            if (!file_exists($path)) {
+                throw new \RuntimeException('Não foi possível salvar o arquivo.');
+            }
         }
     }
 

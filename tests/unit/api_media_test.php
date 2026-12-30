@@ -5,6 +5,7 @@ declare(strict_types=1);
 use Velk\App;
 use Velk\Config;
 use Velk\Models\Media;
+use Velk\Services\MediaService;
 
 /**
  * Os endpoints de mídia da API (`/media`): permissões, lista com filtros,
@@ -13,6 +14,7 @@ use Velk\Models\Media;
  */
 
 require_once dirname(__DIR__) . '/fixtures/api_boot.php';
+require_once dirname(__DIR__) . '/fixtures/photo.php';
 
 function amd_boot(bool $i18n = true): App
 {
@@ -431,4 +433,55 @@ test('API: o `fields` de um erro 422 é sempre objeto JSON, mesmo com chave num�
     api_error($r, 422, 'validation_failed');
     check(str_contains($r->getBody(), '"fields":{"0":'), 'fields como objeto: ' . $r->getBody());
     amd_cleanup();
+});
+
+// ─── O envio em si (MediaService::upload) ──────────────────────────
+
+/** Um envio que não veio do navegador: o serviço copia em vez de mover. */
+function amd_upload(string $path, string $name): array
+{
+    return ['name' => $name, 'tmp_name' => $path, 'error' => UPLOAD_ERR_OK, 'size' => (int) filesize($path)];
+}
+
+test('envio: a foto do celular guarda a largura e a altura como aparece', function () {
+    amd_boot();
+    $photo = tempnam(sys_get_temp_dir(), 'amd');
+    amd_trash($photo);
+    foreach ([1 => [80, 40], 3 => [80, 40], 6 => [40, 80]] as $orientation => $size) {
+        pht_photo($photo, $orientation);
+        $media = (new MediaService())->upload(amd_upload($photo, 'foto.jpg'));
+        check_same($size, [$media->width, $media->height], "marca {$orientation}");
+    }
+});
+
+test('envio: dois arquivos com o mesmo nome ao mesmo tempo não ficam um por cima do outro', function () {
+    amd_boot();
+    // O iPhone chama toda foto de "image.jpg". Os dois pedidos escolhem o
+    // nome antes de qualquer um gravar.
+    $pick = new ReflectionMethod(MediaService::class, 'uniqueFilename');
+    $service = new MediaService();
+    check_same(['image.jpg', 'image-1.jpg', 'image-2.jpg'], [
+        $pick->invoke($service, 'image.jpg'), $pick->invoke($service, 'image.jpg'), $pick->invoke($service, 'image.jpg'),
+    ]);
+});
+
+test('envio: se a biblioteca não registra a mídia, o arquivo não fica perdido no disco', function () {
+    $app = amd_boot();
+    $photo = tempnam(sys_get_temp_dir(), 'amd');
+    amd_trash($photo);
+    pht_photo($photo, 1);
+    $app->db->query('DROP TABLE media');
+    $error = null;
+    try {
+        (new MediaService())->upload(amd_upload($photo, 'foto.jpg'));
+    } catch (PDOException $e) {
+        $error = $e;
+    }
+    check($error !== null, 'o erro chega a quem chamou');
+    check(is_file($photo), 'o original de quem enviou continua lá');
+    $left = [];
+    foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator(amd_uploads(), FilesystemIterator::SKIP_DOTS)) as $file) {
+        $left[] = $file->getFilename();
+    }
+    check_same([], $left);
 });
