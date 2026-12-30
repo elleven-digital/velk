@@ -37,14 +37,21 @@ final class Language
 
     public static function find(string $code): ?self
     {
-        $row = App::instance()->db->fetch('SELECT * FROM languages WHERE code = ? LIMIT 1', [$code]);
-        return $row === null ? null : self::fromRow($row);
+        return self::one('code', $code);
     }
 
     public static function findByPrefix(string $prefix): ?self
     {
-        $prefix = '/' . trim($prefix, '/');
-        $row = App::instance()->db->fetch('SELECT * FROM languages WHERE url_prefix = ? LIMIT 1', [$prefix]);
+        return self::one('url_prefix', '/' . trim($prefix, '/'));
+    }
+
+    private static function one(string $column, string $value): ?self
+    {
+        $db = App::instance()->db;
+        $row = $db->remember("language:{$column}:{$value}", static fn(): ?array => $db->fetch(
+            "SELECT * FROM languages WHERE {$column} = ? LIMIT 1",
+            [$value]
+        ));
         return $row === null ? null : self::fromRow($row);
     }
 
@@ -56,7 +63,8 @@ final class Language
             $sql .= ' WHERE enabled = 1';
         }
         $sql .= ' ORDER BY sort_order ASC, code ASC';
-        $rows = App::instance()->db->fetchAll($sql);
+        $db = App::instance()->db;
+        $rows = $db->remember('languages:' . (int) $onlyEnabled, static fn(): array => $db->fetchAll($sql));
         return array_map(fn($r) => self::fromRow($r), $rows);
     }
 

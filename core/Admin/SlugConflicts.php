@@ -95,12 +95,6 @@ final class SlugConflicts
     /** @return list<array{language: string, label: string, url: string, lost: bool, others: list<string>}> */
     public static function forPage(string $key, Config $config): array
     {
-        return Page::withAllRows(static fn(): array => self::pageConflicts($key, $config));
-    }
-
-    /** @return list<array{language: string, label: string, url: string, lost: bool, others: list<string>}> */
-    private static function pageConflicts(string $key, Config $config): array
-    {
         $out = [];
         $languages = self::languages($config);
         // A página de 404 não tem endereço próprio.

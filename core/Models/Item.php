@@ -70,7 +70,8 @@ final class Item
 
     public static function find(int $id): ?self
     {
-        $row = App::instance()->db->fetch('SELECT * FROM items WHERE id = ? LIMIT 1', [$id]);
+        $db = App::instance()->db;
+        $row = $db->remember("item:{$id}", static fn(): ?array => $db->fetch('SELECT * FROM items WHERE id = ? LIMIT 1', [$id]));
         return $row === null ? null : self::fromRow($row);
     }
 
@@ -650,7 +651,7 @@ final class Item
             }
         };
         $db = App::instance()->db;
-        if ($db->pdo()->inTransaction()) {
+        if ($db->inTransaction()) {
             $write($db);
         } else {
             $db->transaction($write);

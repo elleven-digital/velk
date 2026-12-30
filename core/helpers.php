@@ -1911,7 +1911,14 @@ if (!function_exists('_velk_lang_path')) {
      */
     function _velk_lang_path(string $language): ?string
     {
-        return \_VelkPathTranslator::translate(_velk_request_path(), $language, \Velk\App::instance());
+        // The canonical, the hreflangs and the switcher each ask for every
+        // language.
+        $app = \Velk\App::instance();
+        $path = _velk_request_path();
+        return $app->db->remember(
+            "lang_path:{$app->i18n->current()}:{$language}:{$path}",
+            static fn(): ?string => \_VelkPathTranslator::translate($path, $language, $app)
+        );
     }
 }
 

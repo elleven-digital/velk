@@ -22,16 +22,14 @@ final class PageController extends Controller
         $customTotal = Page::countCustom();
         $pg = \Velk\Paginator::make($request->query['page'] ?? null, $customTotal);
 
-        // O link "Ver" de cada linha monta a cadeia de pais (Page::pageUrl):
-        // as linhas de `pages` são lidas uma vez para a lista inteira.
-        return Page::withAllRows(fn(): Response => $this->render('pages/index', [
+        return $this->render('pages/index', [
             'pages' => $this->app->config->pages(),
             'customPages' => Page::allCustom($pg['perPage'], $pg['offset']),
             'pageTemplates' => $this->app->config->pageTemplates(),
             'customTotal' => $customTotal,
             'pg' => $pg,
             'pgQuery' => array_diff_key($request->query, ['page' => '']),
-        ]));
+        ]);
     }
 
     public function edit(Request $request, array $params): Response

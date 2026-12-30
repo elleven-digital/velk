@@ -63,39 +63,46 @@ final class Page
         return is_array($decoded) ? $decoded : [];
     }
 
-    /** @var array<string, self>|null as linhas de `pages` por page_key, enquanto withAllRows() roda */
-    private static ?array $allRows = null;
+    /**
+     * A linha de $key sem o conteúdo (`fields` e as traduções, menos a do
+     * slug): o que endereços e listas precisam. A mesma instância para todos:
+     * só leitura. Com o conteúdo, findByKey().
+     */
+    public static function outline(string $key): ?self
+    {
+        return self::outlines()[mb_strtolower($key)] ?? null;
+    }
 
     /**
-     * Roda $fn com todas as linhas de `pages` lidas de uma vez: findByKey() —
-     * e com ele fullPath(), ownsUrlIn(), pageUrl() — lê da memória, em vez de
-     * uma consulta por página e por nível da cadeia de pais. Para quem
-     * percorre todas as páginas: o sitemap, a lista do painel, o aviso de
-     * endereço disputado. Nada dentro de $fn pode gravar em `pages`.
+     * Todas as linhas, por page_key em minúsculas (o MySQL compara a chave
+     * sem ver caixa). Montar um endereço sobe a cadeia de pais e, noutro
+     * idioma, compara com o de todas as outras páginas; ler linha por linha
+     * fazia centenas de consultas numa página só.
+     *
+     * @return array<string, self>
      */
-    public static function withAllRows(callable $fn): mixed
+    private static function outlines(): array
     {
-        if (self::$allRows !== null) {
-            return $fn();
-        }
-        self::$allRows = [];
-        foreach (App::instance()->db->fetchAll('SELECT * FROM pages') as $row) {
-            self::$allRows[(string) $row['page_key']] = self::fromRow($row);
-        }
-        try {
-            return $fn();
-        } finally {
-            self::$allRows = null;
-        }
+        $db = App::instance()->db;
+        return $db->remember('pages', static function () use ($db): array {
+            $pages = [];
+            $rows = $db->fetchAll('SELECT id, page_key, title, template, slug, parent_key, updated_at, slug_translations FROM pages');
+            foreach ($rows as $row) {
+                $pages[mb_strtolower((string) $row['page_key'])] = self::fromRow($row);
+            }
+            return $pages;
+        });
     }
 
     public static function findByKey(string $key): ?self
     {
-        if (self::$allRows !== null) {
-            return self::$allRows[$key] ?? null;
-        }
-        $row = App::instance()->db->fetch('SELECT * FROM pages WHERE page_key = ? LIMIT 1', [$key]);
-        return $row === null ? null : self::fromRow($row);
+        $db = App::instance()->db;
+        $page = $db->remember("page:{$key}", static function () use ($db, $key): ?self {
+            $row = $db->fetch('SELECT * FROM pages WHERE page_key = ? LIMIT 1', [$key]);
+            return $row === null ? null : self::fromRow($row);
+        });
+        // Cada um com a sua cópia: quem mexe na dele não muda a dos outros.
+        return $page === null ? null : clone $page;
     }
 
     public static function findBySlug(string $slug): ?self
@@ -237,18 +244,23 @@ final class Page
         $segments = explode('/', trim($path, '/'));
         $lastSegment = (string) end($segments);
 
+        $custom = array_filter(self::outlines(), static fn(self $p): bool => $p->isCustom());
         if (!$useTranslations) {
-            foreach (self::findAllBySlug($lastSegment) as $custom) {
-                if ($custom->isCustom() && self::fullPath($custom->key, $config) === $path) {
-                    return self::customMatch($custom, $config, $path);
+            foreach ($custom as $page) {
+                if ($page->slug === $lastSegment && self::fullPath($page->key, $config) === $path) {
+                    return self::customMatch($page, $config, $path);
                 }
             }
             return null;
         }
-        [$translated, $untranslated] = self::findAllBySlugIn($lastSegment, $language);
-        foreach ([...$translated, ...$untranslated] as $custom) {
-            if ($custom->isCustom() && self::fullPath($custom->key, $config, $language) === $path) {
-                $matches[] = ['key' => $custom->key, 'custom' => $custom];
+        // Quem tem esse slug traduzido vem antes de quem tem esse slug padrão
+        // e nenhuma tradução: é o desempate de preferred().
+        $translated = array_filter($custom, static fn(self $p): bool => $p->slugTranslationFor($language) === $lastSegment);
+        $untranslated = array_filter($custom, static fn(self $p): bool => $p->slug === $lastSegment
+            && $p->slugTranslationFor($language) === null);
+        foreach ([...array_values($translated), ...array_values($untranslated)] as $page) {
+            if (self::fullPath($page->key, $config, $language) === $path) {
+                $matches[] = ['key' => $page->key, 'custom' => $page];
             }
         }
         $winner = self::preferred($matches, $config, $language);
@@ -468,9 +480,9 @@ final class Page
         if ($jsonPage !== null) {
             $segment = self::localSegment($key, $jsonPage);
             $parent = isset($jsonPage['parent']) ? (string) $jsonPage['parent'] : null;
-            $row = $translating && $segment !== '' ? self::findByKey($key) : null;
+            $row = $translating && $segment !== '' ? self::outline($key) : null;
         } else {
-            $row = self::findByKey($key);
+            $row = self::outline($key);
             if ($row === null || !$row->isCustom()) return null;
             $segment = (string) ($row->slug ?? $row->key);
             $parent = $row->parentKey;
@@ -494,7 +506,7 @@ final class Page
     {
         $app = App::instance();
         $base = $app->basePath;
-        $known = $app->config->page($key) !== null || self::findByKey($key)?->isCustom() === true;
+        $known = $app->config->page($key) !== null || self::outline($key)?->isCustom() === true;
         $path = $known ? self::fullPath($key, $app->config) : self::pagePath($key, $page);
         if ($path === '/') {
             return $base === '' ? '/' : $base . '/';
@@ -545,22 +557,14 @@ final class Page
                     $children[] = (string) $pk;
                 }
             }
-            foreach (self::childrenInDb($k) as $ck) {
-                $children[] = $ck;
+            foreach (self::outlines() as $page) {
+                if ($page->parentKey === $k && $page->template !== null) {
+                    $children[] = $page->key;
+                }
             }
             return $children;
         };
         return self::collectDescendants($key, $childrenOf);
-    }
-
-    /** page_keys das custom pages cujo parent_key é $parentKey. */
-    private static function childrenInDb(string $parentKey): array
-    {
-        $rows = App::instance()->db->fetchAll(
-            'SELECT page_key FROM pages WHERE parent_key = ? AND template IS NOT NULL',
-            [$parentKey]
-        );
-        return array_map(fn($r) => (string) $r['page_key'], $rows);
     }
 
     /**

@@ -106,7 +106,8 @@ final class Media
 
     public static function find(int $id): ?self
     {
-        $row = App::instance()->db->fetch('SELECT * FROM media WHERE id = ? LIMIT 1', [$id]);
+        $db = App::instance()->db;
+        $row = $db->remember("media:{$id}", static fn(): ?array => $db->fetch('SELECT * FROM media WHERE id = ? LIMIT 1', [$id]));
         return $row === null ? null : self::fromRow($row);
     }
 

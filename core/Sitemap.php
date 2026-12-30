@@ -82,39 +82,36 @@ final class Sitemap
 
         // 1. Pages — the site.json ones (except the page set as the 404, which
         // has no public URL) and the admin-created ones whose template still
-        // exists. All page rows are read once (Page::withAllRows): the paths
-        // walk parent chains through findByKey().
-        Page::withAllRows(function () use ($config, $langs, $entry): void {
-            $notFoundKey = $config->notFoundPageKey();
-            $pages = [];
-            foreach ($config->pages() as $key => $pageDef) {
-                $key = (string) $key;
-                if ($key !== $notFoundKey) {
-                    $pages[] = [$key, self::pageLastmod($key)];
-                }
+        // exists.
+        $notFoundKey = $config->notFoundPageKey();
+        $pages = [];
+        foreach ($config->pages() as $key => $pageDef) {
+            $key = (string) $key;
+            if ($key !== $notFoundKey) {
+                $pages[] = [$key, self::pageLastmod($key)];
             }
-            foreach (Page::allCustom() as $custom) {
-                if ($config->pageTemplate((string) $custom->template) === null) continue;
-                $pages[] = [$custom->key, $custom->updatedAt !== null ? self::formatDate($custom->updatedAt) : null];
+        }
+        foreach (Page::allCustom() as $custom) {
+            if ($config->pageTemplate((string) $custom->template) === null) continue;
+            $pages[] = [$custom->key, self::pageLastmod($custom->key)];
+        }
+        $pagePaths = [];
+        $pageTaken = [];
+        foreach ($pages as [$key]) {
+            foreach (array_keys($langs) as $code) {
+                $path = Page::fullPath($key, $config, $code);
+                $pagePaths[$code][$key] = $path;
+                $pageTaken[$code][$path] = ($pageTaken[$code][$path] ?? 0) + 1;
             }
-            $pagePaths = [];
-            $pageTaken = [];
-            foreach ($pages as [$key]) {
-                foreach (array_keys($langs) as $code) {
-                    $path = Page::fullPath($key, $config, $code);
-                    $pagePaths[$code][$key] = $path;
-                    $pageTaken[$code][$path] = ($pageTaken[$code][$path] ?? 0) + 1;
-                }
-            }
-            foreach ($pages as [$key, $lastmod]) {
-                $entry(
-                    fn(string $code): bool => $pageTaken[$code][$pagePaths[$code][$key]] === 1
-                        || Page::ownsUrlIn($key, $config, $code),
-                    fn(string $code): string => $pagePaths[$code][$key],
-                    $lastmod
-                );
-            }
-        });
+        }
+        foreach ($pages as [$key, $lastmod]) {
+            $entry(
+                fn(string $code): bool => $pageTaken[$code][$pagePaths[$code][$key]] === 1
+                    || Page::ownsUrlIn($key, $config, $code),
+                fn(string $code): string => $pagePaths[$code][$key],
+                $lastmod
+            );
+        }
 
         // 2. Items.
         foreach ($config->itemTypes() as $type => $def) {
@@ -276,11 +273,8 @@ final class Sitemap
 
     private static function pageLastmod(string $key): ?string
     {
-        $page = Page::findByKey($key);
-        if ($page === null || empty($page->updatedAt)) {
-            return null;
-        }
-        return self::formatDate($page->updatedAt);
+        $stamp = (string) Page::outline($key)?->updatedAt;
+        return $stamp === '' ? null : self::formatDate($stamp);
     }
 
     private static function itemLastmod(Item $item): ?string

@@ -89,13 +89,23 @@ final class TrackingScript
      */
     public static function forOutput(string $location): array
     {
-        $rows = App::instance()->db->fetchAll(
+        return array_values(array_filter(self::enabled(), static fn(array $row): bool => $row['location'] === $location));
+    }
+
+    /**
+     * Os habilitados das três posições: a página pede uma por vez, e o
+     * consentimento pergunta antes se há algum sob ele.
+     *
+     * @return list<array<string,mixed>>
+     */
+    private static function enabled(): array
+    {
+        $db = App::instance()->db;
+        return $db->remember('tracking_scripts', static fn(): array => $db->fetchAll(
             'SELECT label, code, location, category FROM tracking_scripts
-             WHERE location = ? AND enabled = 1
-             ORDER BY sort_order ASC, id ASC',
-            [$location]
-        );
-        return $rows;
+             WHERE enabled = 1
+             ORDER BY sort_order ASC, id ASC'
+        ));
     }
 
     /**
@@ -105,14 +115,10 @@ final class TrackingScript
      * checagem todo site Velk carregaria o runtime, porque as categorias
      * efetivas nunca são vazias (as implícitas existem sempre) — 3,5 KB de
      * JS inline para gatear coisa nenhuma.
-     *
-     * Uma consulta por request, na mesma tabela que a emissão já lê.
      */
     public static function hasConsentGated(): bool
     {
-        return (int) App::instance()->db->fetchColumn(
-            "SELECT COUNT(*) FROM tracking_scripts WHERE enabled = 1 AND category <> ''"
-        ) > 0;
+        return array_filter(self::enabled(), static fn(array $row): bool => (string) $row['category'] !== '') !== [];
     }
 
     public static function create(array $data): self

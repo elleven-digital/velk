@@ -19,20 +19,24 @@ final class Migrator
         );
     }
 
-    public function pending(): array
+    /**
+     * @param list<string>|null $applied as já aplicadas, quando quem chama
+     *                                   acabou de ler; null = lê do banco
+     * @return list<string> caminhos, em ordem
+     */
+    public function pending(?array $applied = null): array
     {
-        $this->ensureTable();
+        if ($applied === null) {
+            $this->ensureTable();
+            $applied = array_column($this->db->fetchAll('SELECT name FROM migrations'), 'name');
+        }
         $files = glob($this->migrationsPath . '/*.php') ?: [];
         sort($files);
 
-        $executed = array_column(
-            $this->db->fetchAll('SELECT name FROM migrations'),
-            'name'
-        );
-
-        return array_values(array_filter($files, function ($file) use ($executed) {
-            return !in_array(basename($file), $executed, true);
-        }));
+        return array_values(array_filter(
+            $files,
+            static fn(string $file): bool => !in_array(basename($file), $applied, true)
+        ));
     }
 
     public function migrate(): array

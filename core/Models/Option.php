@@ -62,15 +62,15 @@ final class Option
      */
     public static function getTranslations(string $key): array
     {
-        $row = App::instance()->db->fetch(
-            'SELECT value_translations FROM settings WHERE setting_key = ? LIMIT 1',
-            [self::PREFIX . $key]
-        );
-        if ($row === null || !is_string($row['value_translations'] ?? null)) {
-            return [];
-        }
-        $decoded = json_decode($row['value_translations'], true);
-        return is_array($decoded) ? $decoded : [];
+        $db = App::instance()->db;
+        return $db->remember("option_translations:{$key}", static function () use ($db, $key): array {
+            $row = $db->fetch(
+                'SELECT value_translations FROM settings WHERE setting_key = ? LIMIT 1',
+                [self::PREFIX . $key]
+            );
+            $decoded = is_string($row['value_translations'] ?? null) ? json_decode($row['value_translations'], true) : null;
+            return is_array($decoded) ? $decoded : [];
+        });
     }
 
     public static function setTranslations(string $key, array $translations): void

@@ -55,6 +55,23 @@ final class Installer
         return self::isMigrated($db) && self::hasUsers($db);
     }
 
+    /**
+     * As migrations já aplicadas num site instalado, numa consulta só: é o que
+     * todo acesso ao site precisa saber. Null = falta algo (ou a consulta
+     * falhou): isInstalled() diz, tabela por tabela.
+     *
+     * @return list<string>|null
+     */
+    public static function appliedMigrations(Database $db): ?array
+    {
+        try {
+            $rows = $db->fetchAll('SELECT name, EXISTS (SELECT 1 FROM users) AS has_user FROM migrations');
+        } catch (PDOException) {
+            return null;
+        }
+        return (int) ($rows[0]['has_user'] ?? 0) === 1 ? array_column($rows, 'name') : null;
+    }
+
     public static function isMigrated(Database $db): bool
     {
         return $db->tableExists('migrations')

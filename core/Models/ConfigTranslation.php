@@ -54,9 +54,18 @@ final class ConfigTranslation
      */
     public static function read(string $configType, string $configKey, string $field, string $language): ?string
     {
-        $row = self::find($configType, $configKey);
-        if ($row === null) return null;
-        $value = $row->translations[$field][$language] ?? null;
+        // Uma linha por tipo e taxonomia, e cada link de item pergunta o slug
+        // do tipo dele: lê todas de uma vez.
+        $db = App::instance()->db;
+        $all = $db->remember('config_translations', static function () use ($db): array {
+            $map = [];
+            foreach ($db->fetchAll('SELECT * FROM config_translations') as $row) {
+                $row = self::fromRow($row);
+                $map[$row->configType][$row->configKey] = $row->translations;
+            }
+            return $map;
+        });
+        $value = $all[$configType][$configKey][$field][$language] ?? null;
         return is_string($value) && $value !== '' ? $value : null;
     }
 

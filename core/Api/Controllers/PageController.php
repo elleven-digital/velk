@@ -55,19 +55,16 @@ final class PageController
         $offset = ($page - 1) * $perPage;
         $total = count($jsonKeys) + Page::countCustom();
 
-        $rows = Page::withAllRows(static function () use ($jsonKeys, $config, $offset, $perPage): array {
-            $rows = [];
-            foreach (array_slice($jsonKeys, $offset, $perPage) as $key) {
-                $rows[] = Presenter::page($key, Page::findByKey($key), $config, false);
+        $rows = [];
+        foreach (array_slice($jsonKeys, $offset, $perPage) as $key) {
+            $rows[] = Presenter::page($key, Page::outline($key), $config, false);
+        }
+        $left = $perPage - count($rows);
+        if ($left > 0) {
+            foreach (Page::allCustom($left, max(0, $offset - count($jsonKeys))) as $custom) {
+                $rows[] = Presenter::page($custom->key, $custom, $config, false);
             }
-            $left = $perPage - count($rows);
-            if ($left > 0) {
-                foreach (Page::allCustom($left, max(0, $offset - count($jsonKeys))) as $custom) {
-                    $rows[] = Presenter::page($custom->key, $custom, $config, false);
-                }
-            }
-            return $rows;
-        });
+        }
         return ApiResponse::list($rows, $page, $perPage, $total);
     }
 

@@ -58,7 +58,8 @@ final class Term
 
     public static function find(int $id): ?self
     {
-        $row = App::instance()->db->fetch('SELECT * FROM terms WHERE id = ? LIMIT 1', [$id]);
+        $db = App::instance()->db;
+        $row = $db->remember("term:{$id}", static fn(): ?array => $db->fetch('SELECT * FROM terms WHERE id = ? LIMIT 1', [$id]));
         return $row === null ? null : self::fromRow($row);
     }
 
@@ -185,7 +186,9 @@ final class Term
         if ($limit > 0) {
             $sql .= ' LIMIT ' . (int) $limit . ' OFFSET ' . (int) $offset;
         }
-        $rows = App::instance()->db->fetchAll($sql, [$taxonomy, ...$params]);
+        $db = App::instance()->db;
+        $params = [$taxonomy, ...$params];
+        $rows = $db->remember('terms:' . $sql . serialize($params), static fn(): array => $db->fetchAll($sql, $params));
         return array_map(fn($r) => self::fromRow($r), $rows);
     }
 

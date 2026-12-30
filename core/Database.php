@@ -11,6 +11,12 @@ final class Database
 {
     private PDO $pdo;
 
+    /** @var array<string, mixed> o que remember() guardou desde a última escrita */
+    private array $remembered = [];
+
+    /** Alguém pegou o PDO: as escritas dele não passam por query(). */
+    private bool $rawAccess = false;
+
     public function __construct(array $config)
     {
         $dsn = sprintf(
@@ -104,11 +110,51 @@ final class Database
 
     public function pdo(): PDO
     {
+        $this->remembered = [];
+        $this->rawAccess = true;
         return $this->pdo;
     }
 
+    public function inTransaction(): bool
+    {
+        return $this->pdo->inTransaction();
+    }
+
+    /**
+     * O resultado de $read, lido uma vez por requisição: uma página pede o
+     * mesmo idioma a cada link, a mesma foto no topo e no rodapé. Vale até a
+     * próxima escrita em qualquer tabela, e nunca dentro de uma transação.
+     * $key diz o que foi lido, com os parâmetros. Para a leitura que se
+     * repete, não para uma lista grande: o limite é de entradas, não de bytes.
+     *
+     * @template T
+     * @param \Closure(): T $read
+     * @return T
+     */
+    public function remember(string $key, \Closure $read): mixed
+    {
+        if ($this->rawAccess || $this->pdo->inTransaction()) {
+            return $read();
+        }
+        if (array_key_exists($key, $this->remembered)) {
+            return $this->remembered[$key];
+        }
+        $value = $read();
+        if (count($this->remembered) >= self::REMEMBER_LIMIT) {
+            $this->remembered = [];
+        }
+        return $this->remembered[$key] = $value;
+    }
+
+    private const REMEMBER_LIMIT = 1000;
+
     public function query(string $sql, array $params = []): PDOStatement
     {
+        // Escrita, ou uma trava: depois de esperar por ela, o que foi lido
+        // antes pode ter mudado noutra requisição.
+        if (preg_match('/^\s*(?:select|show)\b(?!.*(?:get_lock|for update))/is', $sql) !== 1) {
+            $this->remembered = [];
+        }
         $stmt = $this->pdo->prepare($sql);
         $stmt->execute($params);
         return $stmt;
@@ -202,6 +248,7 @@ final class Database
             if ($this->pdo->inTransaction()) {
                 $this->pdo->rollBack();
             }
+            $this->remembered = [];
             throw $e;
         }
     }

@@ -121,7 +121,8 @@ final class App
         // CLI is trusted: it never gets a SetupException — the operator is
         // expected to run `./bin/velk install` (or whichever command they need)
         // and handle errors directly.
-        if (!Installer::isInstalled($this->db)) {
+        $applied = Installer::appliedMigrations($this->db);
+        if ($applied === null && !Installer::isInstalled($this->db)) {
             $email = (string) Env::get('INITIAL_USER_EMAIL', '');
             $password = (string) Env::get('INITIAL_USER_PASSWORD', '');
 
@@ -160,7 +161,7 @@ final class App
                 new Migrator($this->db, $this->config->path('migrations')),
                 $this->config->rootPath() . '/storage',
                 Env::get('AUTO_MIGRATE', true) !== false
-            ))->run();
+            ))->run($applied);
         }
 
         // Step 3b — os formulários criados no painel (tabela `forms`) entram

@@ -56,13 +56,17 @@ final class AutoMigrator
      * Entrada do boot web. Lança MaintenanceException pra renderizar a página
      * "atualizando" (lock ocupado) ou "falhou" (flag/erro). Retorna normal
      * quando não há nada a fazer ou quando aplicou as pendentes com sucesso.
+     *
+     * @param list<string>|null $applied Installer::appliedMigrations() deste
+     *        boot. Só decide se há algo a fazer: depois da trava, migrate()
+     *        lê de novo, porque outra requisição pode ter terminado antes.
      */
-    public function run(): void
+    public function run(?array $applied = null): void
     {
         $hasFlag = is_file(self::flagFile($this->storagePath));
         // Só consulta pending() quando importa pra decisão — desligado ou travado
         // por falha não precisa tocar o banco.
-        $hasPending = (!$this->enabled || $hasFlag) ? false : $this->migrator->pending() !== [];
+        $hasPending = (!$this->enabled || $hasFlag) ? false : $this->migrator->pending($applied) !== [];
         $action = self::decide($this->enabled, $hasFlag, $hasPending);
 
         if ($action === 'skip') {
