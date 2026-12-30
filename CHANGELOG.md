@@ -9,9 +9,12 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 > request, or by `./bin/velk migrate`). The REST API is **off by default**: a
 > site that doesn't turn it on gets no new routes and no new menu. **Images no
 > longer use a database connection**, which the upgrade alone fixes on sites
-> already running. Read **Changed** (a few panel validations are stricter, and
-> `theme/functions.php` no longer runs for `/uploads/...`) and **Upgrade
-> notes** (the live `.htaccess`, and sites with GIFs).
+> already running. The release also carries a **full review of the engine**:
+> saves in the panel that could change or erase content, sign-in hardening,
+> and a fraction of the database queries per page. Read **Changed** (a few
+> validations are stricter, and `theme/functions.php` no longer runs for
+> `/uploads/...`) and **Upgrade notes** (the live `.htaccess`, sites with
+> GIFs or phone photos, sites that charge through Stripe).
 
 ### Added
 
@@ -53,6 +56,12 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   `api.enabled` is an error, and with the API on, a `site.json` page whose
   path is `/api` or under it, an item type or taxonomy with the slug `api`, or
   a member or store route under `/api` is an error (it would be unreachable).
+- **The dashboard warns administrators while `APP_URL` is empty.** Without it,
+  the links in e-mails take their host from the request, which can be forged.
+- **A member login sent by `fetch` answers with `redirect`** when a page asked
+  for the login, so the theme can take the person back to it.
+- **`item:schema` shows more:** the fields inside groups and tabs, and each
+  template of the type with its own fields.
 
 ### Changed
 
@@ -84,9 +93,129 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   goes for `thumb`, in themes and in the panel. `media:variants` counts an
   animated GIF as skipped, and with `--regen` deletes the frozen variants it
   already has.
+- **`required` now stops the save on `textarea` and `select` too.** The `*`
+  was there, but only one-line fields were checked. Content that already has
+  one of them blank is pointed out on its next save in the panel.
+- **The content commands (`item:*`, `page:update`) follow the panel's rules.**
+  They wrote straight to the database: an unknown template or a list where a
+  text goes was accepted, and a long title killed the command with a PHP
+  error. Now `template` is required on `item:create` for a type with
+  `templates`; an update checks only the fields that came; a slug that exists
+  under two parents asks for the id; image variants are generated on save; and
+  with `--format=json` every error is JSON.
+- **The panel refuses addresses that would hide another part of the site:** a
+  top-level page named after a folder of the project, a system address or a
+  language prefix, and a language prefix equal to a page, type, taxonomy or
+  route.
+- **Dates filled by MySQL follow `APP_TIMEZONE`.** They came in the database
+  server's time, usually UTC, so a lead sent at 20:30 showed as 23:30. Rows
+  already saved stay as they are.
+- **The notice of a new lead goes out in the site's language**
+  (`i18n.default`: English, Portuguese or Spanish), and the setup and
+  maintenance pages in the browser's. They only existed in Portuguese.
+- **An empty `SMTP_FROM` works:** the sender is the `SMTP_USER` account, or
+  `noreply@` the site's domain. `noreply@example.com`, from older
+  `.env.example` files, counts as empty.
+- **Accented letters turn into the plain letter in every slug.** Pages and the
+  CLI depended on the server: "São Paulo" could become `s-ao-paulo` or
+  `s-o-paulo`. Existing slugs don't change.
+- **`robots.txt.example` no longer announces a sitemap at `example.com`.** The
+  line comes commented out, to be filled in with the site's domain.
+- **For code that calls the engine directly:** `Page::withAllRows()` is gone;
+  use `Page::outline($key)` for addresses and lists. New:
+  `Database::remember()`, `Database::inTransaction()`, `Item::titles()`,
+  `Item::countsByType()`, `Request::text()`. Theme helpers keep their
+  signatures.
+
+### Performance
+
+- **Far fewer database queries.** On the test site, public pages went from 79
+  to 490 queries to 22 to 38, panel screens from 20 to 30 to 7 to 17, and the
+  boot from six to one. What a page asks for again (the language, a photo, the
+  address of a link in the menu) is read once per request.
+- **The sitemap reads only addresses and dates.** It loaded the full content
+  of every post, and stopped at 5,000 items per type without saying so; it now
+  goes to the format's limit of 50,000 addresses.
+- **`cleanup:spam-submissions` and `cleanup:registrations` work in batches,**
+  so a flood of spam no longer runs them out of memory.
+- **A list that shows the category on each card** reads all the terms at once.
+- **Files the engine serves itself go out in pieces and answer 304** when the
+  browser already has them.
+
+### Security
+
+- **A new password ends every other login of that account,** in the panel and
+  in the members' area.
+- **The login takes the same time for an e-mail that exists and one that
+  doesn't,** renews the form token, and only accepts session ids the server
+  created. Simultaneous guesses at the e-mailed code are counted one by one.
+- **After signing in, the return address is always a path of this site.**
+- **An unknown role counts as editor.** Only `admin` manages users and API
+  tokens.
+- **SVG cleaning covers more:** disguised schemes, animated links and
+  processing instructions go; an embedded photo stays.
+- **Copies left behind by an editor or an FTP client** (`functions.php~`,
+  `functions.php.old`, `x.phtml`, `dump.sql.gz`) are refused by
+  `.htaccess.example`, `nginx.conf.example` and the engine. See **Upgrade
+  notes** for sites already running.
 
 ### Fixed
 
+- **A reusable field group inside a list lost its content on save.** With
+  `{"group": "…"}` inside a repeater, a flexible block, a tab or another
+  group, the fields didn't show in the panel, and saving erased what was
+  stored in them. Groups now work at any level, and `schema:validate` points
+  out one that doesn't exist or includes itself.
+- **Opening and saving a translation could write answers nobody gave:** "no"
+  in every checkbox and the first option of every dropdown. Both now offer
+  "Same as the default language".
+- **A stored option that left `site.json` no longer turns into the first of
+  the list** on the next save; it stays visible and selected.
+- **The `link` field accepts the site's own addresses** (`/contact`, `#prices`).
+  A page with one of them couldn't be saved. `exemplo.com` without `https://`
+  and `javascript:` are refused, with a message.
+- **`show_if` works in a flexible block just added,** each block follows its
+  own field, and in a language tab a blank answer follows the default
+  language's. A conditional required field no longer blocks the save while
+  hidden.
+- **An invalid field in the tab of another language blocked the save without a
+  word.** The tab now opens and the field gets the focus.
+- **The `number` field accepts decimals.** The browser refused 19.90.
+- **A double click on "Create" no longer creates two items,** in any form of
+  the panel.
+- **Options and the translated addresses of a type save all or nothing.** An
+  error in one language left the others half saved.
+- **Items, members and users with the same date no longer repeat on one page
+  of a list and vanish from another.** Imports write everything with one
+  date: with 300 such posts, up to 45 were missing.
+- **Phone photos come out upright** in thumbnails and variants, and with the
+  right width and height.
+- **A photo too big for PHP's memory no longer kills the upload.** The limit
+  goes up to 256 MB for the job; past that, the original is served.
+- **Two uploads with the same name at the same moment** (every iPhone photo is
+  `image.jpg`) no longer overwrite each other, and a failed upload leaves no
+  file behind.
+- **An image changed only in a translation gets its variants** on save.
+- **Prices in currencies without cents** (JPY, CLP, KRW…) or with three
+  decimals went to Stripe with the wrong amount, and `1,500` was read as 1.50.
+- **Going live with Stripe after testing:** ids kept from test mode, or
+  deleted in Stripe's dashboard, are replaced on the next checkout instead of
+  failing. Changing the currency of a plan creates a new price.
+- **Deleting a member with an active subscription warns** that the charges go
+  on in Stripe until cancelled there.
+- **The notice of a lead with a long message could be refused** by the
+  receiving server (lines over the 998-byte limit), and accents in the
+  sender's name came out broken.
+- **Links are `https` behind a proxy or CDN** that talks plain HTTP to the
+  server.
+- **`image_url()` with a file name keeps the base path** in a subdirectory
+  install.
+- **Upload errors come in the panel's language.** Some were only in
+  Portuguese.
+- **On nginx, the panel's own CSS and JavaScript** were a 404 with the example
+  configuration.
+- **`bin/velk serve` uses the PHP that ran the command,** not the first one in
+  the `PATH`.
 - **Uploads no longer open a database connection.** Every request to
   `/uploads/...` ran the whole boot, so each image cost one new MySQL
   connection. Shared hosts cap new connections per second (Hostinger: 20 for
@@ -126,6 +255,13 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ### Upgrade notes
 
 - **Run `./bin/velk migrate`** (or open any page) for the `api_tokens` table.
+- **Fill in `APP_URL`** in the `.env` of every public site that doesn't have
+  it.
+- **Copy the new block list to the live `.htaccess`** (the upgrade never
+  touches that file): the `<FilesMatch "(^\.|^LICENSE$|~$|…">` line of
+  `.htaccess.example`, in place of the old one. On nginx, copy the `location`
+  lines at the top of `nginx.conf.example` and the static-assets block, whose
+  `try_files` the panel's CSS and JavaScript need.
 - **Add the `Authorization` line to the live `.htaccess`** of sites that will
   use the API. The upgrade never overwrites `.htaccess`, and many
   Apache/PHP-FPM hosts drop the header without it. Right after
@@ -154,6 +290,14 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   It rebuilds the variants of every other image too, so it can take a while.
   Until then, the old files keep being served. A theme that counts on a
   variant's size or crop should check how it shows an animated GIF.
+- **The same command turns upright the phone photos already in the library.**
+  New ones need nothing.
+- **Sites that charge subscriptions:** the first checkout of each plan after
+  the upgrade creates its price in Stripe again, once, with the same amount.
+  Current subscribers aren't touched.
+- **Scripts that call `item:create`** on a type with `templates` must send
+  `template`. Older versions accept it too.
+- **Nobody is signed out by the upgrade.**
 
 ## v3.11.0 - 2026-11-18
 
