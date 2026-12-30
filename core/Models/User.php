@@ -55,7 +55,7 @@ final class User
     public static function all(int $limit = 200, int $offset = 0): array
     {
         $rows = App::instance()->db->fetchAll(
-            'SELECT * FROM users ORDER BY created_at ASC LIMIT ' . (int) $limit . ' OFFSET ' . (int) $offset
+            'SELECT * FROM users ORDER BY created_at ASC, id ASC LIMIT ' . (int) $limit . ' OFFSET ' . (int) $offset
         );
         return array_map(fn($r) => self::fromRow($r), $rows);
     }

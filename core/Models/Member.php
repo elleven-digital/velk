@@ -73,12 +73,12 @@ final class Member
         $db = App::instance()->db;
         if ($type !== null) {
             $rows = $db->fetchAll(
-                'SELECT * FROM members WHERE type = ? ORDER BY created_at DESC LIMIT ' . (int) $limit . ' OFFSET ' . (int) $offset,
+                'SELECT * FROM members WHERE type = ? ORDER BY created_at DESC, id DESC LIMIT ' . (int) $limit . ' OFFSET ' . (int) $offset,
                 [$type]
             );
         } else {
             $rows = $db->fetchAll(
-                'SELECT * FROM members ORDER BY created_at DESC LIMIT ' . (int) $limit . ' OFFSET ' . (int) $offset
+                'SELECT * FROM members ORDER BY created_at DESC, id DESC LIMIT ' . (int) $limit . ' OFFSET ' . (int) $offset
             );
         }
         return array_map(fn($r) => self::fromRow($r), $rows);

@@ -166,7 +166,7 @@ final class Item
     public static function published(string $type, int $limit = 100): array
     {
         $rows = App::instance()->db->fetchAll(
-            'SELECT * FROM items WHERE type = ? AND status = ? ORDER BY published_at DESC, created_at DESC LIMIT ' . (int) $limit,
+            'SELECT * FROM items WHERE type = ? AND status = ? ORDER BY published_at DESC, created_at DESC, id ASC LIMIT ' . (int) $limit,
             [$type, 'published']
         );
         return self::fromRows($rows);
@@ -190,6 +190,10 @@ final class Item
      * Parse a free-form ORDER BY string ("col1 ASC, col2 DESC") into a safe
      * SQL fragment using the column whitelist. Returns the default when the
      * input is empty or every clause fails validation.
+     *
+     * O `id` entra no fim quando ninguém o pediu: itens da mesma data (uma
+     * importação) sairiam em qualquer ordem, e a paginação do site repetia
+     * uns e nunca mostrava outros.
      */
     private static function sanitizeOrder(string $order, string $default): string
     {
@@ -201,9 +205,9 @@ final class Item
             $dir = strtoupper((string) ($parts[1] ?? 'ASC'));
             if (!in_array($col, self::SORTABLE_COLUMNS, true)) continue;
             if ($dir !== 'ASC' && $dir !== 'DESC') $dir = 'ASC';
-            $safe[] = "{$col} {$dir}";
+            $safe[$col] = "{$col} {$dir}";
         }
-        return $safe === [] ? $default : implode(', ', $safe);
+        return $safe === [] ? $default : implode(', ', $safe + ['id' => 'id ASC']);
     }
 
     /**
@@ -284,7 +288,7 @@ final class Item
             (string) ($args['order'] ?? ''),
             self::manualOrder($type)
                 ? 'sort_order ASC, published_at DESC, created_at DESC, id ASC'
-                : 'published_at DESC, created_at DESC'
+                : 'published_at DESC, created_at DESC, id ASC'
         );
 
         $params = [$type];
@@ -326,7 +330,7 @@ final class Item
         // idêntica à de antes da flag; `id ASC` no fim é só o desempate final.
         $order = self::byTermManualOrder($termId)
             ? 'i.sort_order ASC, i.published_at DESC, i.created_at DESC, i.id ASC'
-            : 'i.published_at DESC, i.created_at DESC';
+            : 'i.published_at DESC, i.created_at DESC, i.id ASC';
 
         $rows = App::instance()->db->fetchAll(
             'SELECT i.* FROM items i INNER JOIN item_term it ON it.item_id = i.id
