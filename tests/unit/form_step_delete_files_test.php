@@ -21,7 +21,7 @@ use Velk\Models\FormSubmission;
  */
 
 if (!function_exists('fsd_app')) {
-    function fsd_app(): App
+    function fsd_app(PDO $pdo = new PDO('sqlite::memory:')): App
     {
         $config = (new ReflectionClass(Config::class))->newInstanceWithoutConstructor();
         // `paths.form_uploads` precisa apontar pro storage/ real (mesmo
@@ -38,7 +38,6 @@ if (!function_exists('fsd_app')) {
         (new ReflectionProperty(Config::class, 'site'))->setValue($config, []);
         $app = new App($config);
 
-        $pdo = new PDO('sqlite::memory:');
         $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
         $pdo->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
         $pdo->exec("CREATE TABLE form_submissions (
@@ -141,4 +140,56 @@ test('deleteWithFiles: valor de array SEM o marcador _file não é tratado como 
     // que o arquivo SOBREVIVE — precisa deletar na mão ou acumula um arquivo
     // por rodada de testes, invisível ao git status.
     fsd_cleanup($path);
+});
+
+if (!class_exists('FsdLogPdo')) {
+    class FsdLogPdo extends PDO
+    {
+        /** @var list<string> */
+        public array $selects = [];
+        /** @var Closure|null roda antes de cada DELETE */
+        public ?Closure $beforeDelete = null;
+
+        public function prepare(string $query, array $options = []): PDOStatement|false
+        {
+            if (str_starts_with($query, 'SELECT')) {
+                $this->selects[] = $query;
+            }
+            if (str_starts_with($query, 'DELETE') && $this->beforeDelete !== null) {
+                ($this->beforeDelete)($this);
+            }
+            return parent::prepare($query, $options);
+        }
+    }
+}
+
+test('apagar em massa: lê em lotes, porque o spam de um ataque não cabe na memória', function () {
+    $app = fsd_app($pdo = new FsdLogPdo('sqlite::memory:'));
+    $pdo->exec("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1200)
+        INSERT INTO form_submissions (form_id, blocked_by, data)
+        SELECT 'contato', CASE WHEN i % 100 = 0 THEN NULL ELSE 'honeypot' END, '{}' FROM n");
+    $file = fsd_upload();
+    $pdo->exec("INSERT INTO form_submissions (form_id, blocked_by, data) VALUES ('contato', 'honeypot', '"
+        . json_encode(['cv' => ['_file' => true, 'path' => $file]]) . "')");
+
+    check_same(1189, FormSubmission::deleteWhere('blocked_by IS NOT NULL AND form_id = ?', ['contato']));
+    check_same(12, (int) $app->db->fetchColumn('SELECT COUNT(*) FROM form_submissions'), 'quem não é spam fica');
+    check(!fsd_exists($file), 'o anexo sai do disco');
+    foreach (array_slice($pdo->selects, 0, 3) as $sql) {
+        check(preg_match('/ LIMIT 500$/', $sql) === 1, $sql);
+    }
+});
+
+test('apagar em massa: o contato que mudou depois da leitura fica, com o arquivo', function () {
+    $app = fsd_app($pdo = new FsdLogPdo('sqlite::memory:'));
+    $file = fsd_upload();
+    $pdo->exec("INSERT INTO form_submissions (form_id, blocked_by, data) VALUES ('contato', 'honeypot', '"
+        . json_encode(['cv' => ['_file' => true, 'path' => $file]]) . "')");
+    // Alguém clicou em "não é spam" entre a leitura e o DELETE.
+    $pdo->beforeDelete = static function (PDO $pdo): void {
+        $pdo->exec('UPDATE form_submissions SET blocked_by = NULL');
+    };
+    check_same(0, FormSubmission::deleteWhere('blocked_by IS NOT NULL', []));
+    check(fsd_exists($file));
+    unlink(dirname(__DIR__, 2) . '/storage/form-uploads/' . $file);
 });

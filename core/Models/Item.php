@@ -27,6 +27,9 @@ final class Item
     public string $createdAt;
     public string $updatedAt;
 
+    /** @var list<int> ids dos itens da mesma lista, este incluído (ver fromRows()) */
+    private array $listedWith = [];
+
     // i18n Phase 3 — per-language overrides. Empty arrays when the
     // item has no translations. Default-language values stay in the
     // `title`/`slug`/`fields` columns above (zero-impact on existing
@@ -59,6 +62,26 @@ final class Item
         $i->fieldsTranslations = self::decodeJson($row['fields_translations'] ?? null);
 
         return $i;
+    }
+
+    /**
+     * Os itens de uma lista. Cada um sabe quem veio junto: uma página que
+     * mostra a categoria em cada cartão lê os termos de todos de uma vez.
+     *
+     * @return list<self>
+     */
+    private static function fromRows(array $rows): array
+    {
+        $items = [];
+        foreach (array_chunk($rows, 100) as $chunk) {
+            $ids = array_map('intval', array_column($chunk, 'id'));
+            foreach ($chunk as $row) {
+                $item = self::fromRow($row);
+                $item->listedWith = $ids;
+                $items[] = $item;
+            }
+        }
+        return $items;
     }
 
     private static function decodeJson(mixed $value): array
@@ -146,7 +169,7 @@ final class Item
             'SELECT * FROM items WHERE type = ? AND status = ? ORDER BY published_at DESC, created_at DESC LIMIT ' . (int) $limit,
             [$type, 'published']
         );
-        return array_map(fn($r) => self::fromRow($r), $rows);
+        return self::fromRows($rows);
     }
 
     /**
@@ -289,7 +312,7 @@ final class Item
         );
 
         $rows = $db->fetchAll($sql, $params);
-        return array_map(fn($r) => self::fromRow($r), $rows);
+        return self::fromRows($rows);
     }
 
     /**
@@ -311,7 +334,7 @@ final class Item
              ORDER BY ' . $order . ' LIMIT ' . (int) $limit,
             [$termId, 'published']
         );
-        return array_map(fn($r) => self::fromRow($r), $rows);
+        return self::fromRows($rows);
     }
 
     /**
@@ -401,7 +424,7 @@ final class Item
             $sql .= ' LIMIT ' . (int) $limit . ' OFFSET ' . (int) $offset;
         }
         $rows = App::instance()->db->fetchAll($sql, $params);
-        return array_map(fn($r) => self::fromRow($r), $rows);
+        return self::fromRows($rows);
     }
 
     private static function adminOrder(string $type): string
@@ -658,15 +681,24 @@ final class Item
      */
     public function terms(?string $taxonomy = null): array
     {
-        $sql = 'SELECT t.* FROM terms t INNER JOIN item_term it ON it.term_id = t.id WHERE it.item_id = ?';
-        $params = [$this->id];
+        $db = App::instance()->db;
+        $ids = $db->remembers() && $this->listedWith !== [] ? $this->listedWith : [$this->id];
+        $rows = $db->remember('item_terms:' . implode(',', $ids), static function () use ($db, $ids): array {
+            $byItem = [];
+            $marks = implode(',', array_fill(0, count($ids), '?'));
+            foreach ($db->fetchAll(
+                "SELECT t.*, it.item_id AS _item FROM terms t INNER JOIN item_term it ON it.term_id = t.id
+                 WHERE it.item_id IN ({$marks}) ORDER BY t.name ASC",
+                $ids
+            ) as $row) {
+                $byItem[(int) $row['_item']][] = $row;
+            }
+            return $byItem;
+        })[$this->id] ?? [];
         if ($taxonomy !== null) {
-            $sql .= ' AND t.taxonomy = ?';
-            $params[] = $taxonomy;
+            $rows = array_filter($rows, static fn(array $row): bool => strcasecmp((string) $row['taxonomy'], $taxonomy) === 0);
         }
-        $sql .= ' ORDER BY t.name ASC';
-        $rows = App::instance()->db->fetchAll($sql, $params);
-        return array_map(fn($r) => Term::fromRow($r), $rows);
+        return array_map(Term::fromRow(...), array_values($rows));
     }
 
     /**

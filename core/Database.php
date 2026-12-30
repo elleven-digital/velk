@@ -133,7 +133,7 @@ final class Database
      */
     public function remember(string $key, \Closure $read): mixed
     {
-        if ($this->rawAccess || $this->pdo->inTransaction()) {
+        if (!$this->remembers()) {
             return $read();
         }
         if (array_key_exists($key, $this->remembered)) {
@@ -144,6 +144,12 @@ final class Database
             $this->remembered = [];
         }
         return $this->remembered[$key] = $value;
+    }
+
+    /** remember() está guardando? Fora de transação e sem ninguém no PDO direto. */
+    public function remembers(): bool
+    {
+        return !$this->rawAccess && !$this->pdo->inTransaction();
     }
 
     private const REMEMBER_LIMIT = 1000;

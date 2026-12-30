@@ -310,3 +310,38 @@ test('campo item repetido: a lista de opções é lida uma vez, sem o conteúdo 
     preg_match_all('/data-title="([^"]+)"/', $html[0], $m);
     check_same(['abelha', 'Zebra'], $m[1], 'só os publicados, em ordem alfabética');
 });
+
+test('termos de uma lista de itens: uma consulta para a lista, não uma por cartão', function () {
+    $app = rrd_boot();
+    $dicas = sib_term('categoria', 'dicas');
+    $avisos = sib_term('categoria', 'avisos');
+    $tema = sib_term('secao', 'tema');
+    $ids = [];
+    foreach (['a', 'b', 'c'] as $slug) {
+        $ids[$slug] = sib_item('post', $slug);
+    }
+    foreach ([[$ids['a'], $dicas], [$ids['a'], $avisos], [$ids['b'], $dicas], [$ids['b'], $tema]] as [$item, $term]) {
+        $app->db->insert('item_term', ['item_id' => $item, 'term_id' => $term]);
+    }
+
+    $items = Item::published('post');
+    $seen = [];
+    check_same(1, rrd_count(function () use ($items, &$seen): void {
+        foreach ($items as $item) {
+            $seen[$item->slug] = array_column($item->terms(), 'slug');
+        }
+    }));
+    ksort($seen);
+    check_same(['a' => ['avisos', 'dicas'], 'b' => ['dicas', 'tema'], 'c' => []], $seen, 'em ordem de nome');
+
+    $a = Item::find($ids['a']);
+    $b = Item::find($ids['b']);
+    check_same(['tema'], array_column($b->terms('secao'), 'slug'), 'só da taxonomia pedida');
+    $b->setTerms('secao', []);
+    check_same(['dicas'], array_column($b->terms(), 'slug'), 'mudou: lê de novo');
+    foreach ($items as $item) {
+        if ($item->slug === 'b') {
+            check_same(['dicas'], array_column($item->terms(), 'slug'), 'também no objeto lido antes');
+        }
+    }
+});

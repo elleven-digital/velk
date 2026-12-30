@@ -1464,17 +1464,11 @@ $commands = [
 
         // Linha por linha, e não um DELETE cru, porque a submissão pode ter
         // arquivo: o DELETE apagava a linha e deixava o upload órfão em
-        // storage/form-uploads/ para sempre. Ver FormSubmission::deleteWithFiles().
-        $rows = $app->db->fetchAll(
-            'SELECT * FROM form_submissions'
-                . ' WHERE blocked_by IS NOT NULL AND created_at < (NOW() - INTERVAL ? DAY)',
+        // storage/form-uploads/ para sempre.
+        $deleted = Velk\Models\FormSubmission::deleteWhere(
+            'blocked_by IS NOT NULL AND created_at < (NOW() - INTERVAL ? DAY)',
             [$days]
         );
-        $deleted = 0;
-        foreach ($rows as $row) {
-            Velk\Models\FormSubmission::fromRow($row)->deleteWithFiles();
-            $deleted++;
-        }
 
         $ago = " older than {$days} day" . ($days === 1 ? '' : 's') . ".\n";
         echo "Removed {$deleted} blocked submission" . ($deleted === 1 ? '' : 's') . $ago;
@@ -1512,16 +1506,10 @@ $commands = [
         $app = Velk\Bootstrap::boot($rootPath);
         $days = isset($flags['days']) ? max(1, (int) $flags['days']) : 30;
 
-        $rows = $app->db->fetchAll(
-            'SELECT * FROM form_submissions'
-                . ' WHERE pending_step IS NOT NULL AND blocked_by IS NULL AND created_at < (NOW() - INTERVAL ? DAY)',
+        $deleted = Velk\Models\FormSubmission::deleteWhere(
+            'pending_step IS NOT NULL AND blocked_by IS NULL AND created_at < (NOW() - INTERVAL ? DAY)',
             [$days]
         );
-        $deleted = 0;
-        foreach ($rows as $row) {
-            Velk\Models\FormSubmission::fromRow($row)->deleteWithFiles();
-            $deleted++;
-        }
 
         echo "Removed {$deleted} incomplete submission" . ($deleted === 1 ? '' : 's')
            . " older than {$days} day" . ($days === 1 ? '' : 's') . ".\n";

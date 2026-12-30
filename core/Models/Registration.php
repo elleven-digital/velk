@@ -448,7 +448,7 @@ final class Registration implements Lead
     public static function cleanup(int $days): int
     {
         $cutoff = self::cutoff($days);
-        return self::deleteRows(
+        return self::deleteWhere(
             'blocked_by IS NULL'
                 . ' AND ((status = ? AND cancelled_at < ?)'
                 . ' OR (status = ? AND updated_at < ? AND (hold_until IS NULL OR hold_until <= ?)))',
@@ -471,7 +471,7 @@ final class Registration implements Lead
      */
     public static function cleanupBlocked(int $days): int
     {
-        return self::deleteRows(
+        return self::deleteWhere(
             'blocked_by IS NOT NULL AND updated_at < ?',
             [self::cutoff($days)]
         );
@@ -728,33 +728,6 @@ final class Registration implements Lead
         return (new \DateTimeImmutable(self::now()))
             ->modify('-' . max(0, $days) . ' days')
             ->format('Y-m-d H:i:s');
-    }
-
-    /**
-     * Apaga as inscrições que batem com `$where`, com os arquivos.
-     *
-     * O DELETE repete o critério: entre a leitura e a exclusão a inscrição
-     * pode ter mudado — confirmada pela pessoa, reenviada pela equipe
-     * (reserva renovada), tirada do spam — e aí ela fica. Os arquivos só
-     * saem depois que a linha saiu de fato.
-     *
-     * @param list<mixed> $params
-     */
-    private static function deleteRows(string $where, array $params): int
-    {
-        $db = App::instance()->db;
-        $deleted = 0;
-        foreach ($db->fetchAll('SELECT * FROM registrations WHERE ' . $where, $params) as $row) {
-            $gone = $db->query(
-                'DELETE FROM registrations WHERE id = ? AND (' . $where . ')',
-                array_merge([(int) $row['id']], $params)
-            )->rowCount();
-            if ($gone === 1) {
-                self::fromRow($row)->deleteUploadedFiles();
-                $deleted++;
-            }
-        }
-        return $deleted;
     }
 
     /** @param array<string,mixed> $set */

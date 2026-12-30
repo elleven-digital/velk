@@ -106,12 +106,8 @@ final class PanelFormService
     public static function delete(string $id): void
     {
         $db = App::instance()->db;
-        foreach ($db->fetchAll('SELECT * FROM form_submissions WHERE form_id = ?', [$id]) as $row) {
-            FormSubmission::fromRow($row)->deleteWithFiles();
-        }
-        foreach ($db->fetchAll('SELECT * FROM registrations WHERE form_id = ?', [$id]) as $row) {
-            Registration::fromRow($row)->deleteWithFiles();
-        }
+        FormSubmission::deleteWhere('form_id = ?', [$id]);
+        Registration::deleteWhere('form_id = ?', [$id]);
         $db->transaction(static function ($db) use ($id): void {
             foreach (self::SETTINGS_TABLES as $table) {
                 $db->delete($table, ['form_id' => $id]);

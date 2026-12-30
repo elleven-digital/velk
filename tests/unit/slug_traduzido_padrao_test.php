@@ -338,3 +338,18 @@ test('slug traduzido: o sitemap não faz mais consultas conforme cresce o númer
     $muitos = $conta(40);
     check_same($poucos, $muitos, "consultas com 5 posts: {$poucos}; com 40: {$muitos}");
 });
+
+test('sitemap: um site com mais de 5.000 posts entra inteiro, o mais novo primeiro', function () {
+    $app = sib_boot('pt-BR');
+    $pdo = (new ReflectionProperty(\Velk\Database::class, 'pdo'))->getValue($app->db);
+    $pdo->exec("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 5200)
+        INSERT INTO items (type, slug, title, status, fields, published_at, created_at, updated_at)
+        SELECT 'post', 'post-' || i, 'Post', CASE WHEN i = 7 THEN 'draft' ELSE 'published' END, '{}',
+               datetime('2026-01-01', '+' || i || ' minutes'), '2026-01-01', '2026-02-03 10:00:00' FROM n");
+    $xml = Sitemap::generate($app->config);
+    preg_match_all('~<loc>https://site\.test/post/(post-\d+)</loc>~', $xml, $m);
+    check_same(5199, count($m[1]));
+    check_same(['post-5200', 'post-5199'], array_slice($m[1], 0, 2));
+    check(!in_array('post-7', $m[1], true), 'rascunho fica de fora');
+    check(str_contains($xml, '<lastmod>2026-02-03T'), 'a data da última alteração');
+});

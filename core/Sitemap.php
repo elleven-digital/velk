@@ -48,7 +48,8 @@ final class Sitemap
         $extraLanguages = $i18nEnabled ? Language::all(onlyEnabled: true) : [];
 
         $add = function (string $loc, ?string $lastmod, array $alternates = []) use (&$entries, &$seen): void {
-            if (isset($seen[$loc])) return;
+            // The protocol refuses a file with more than 50,000 addresses.
+            if (isset($seen[$loc]) || count($entries) >= 50000) return;
             $seen[$loc] = true;
             $entries[] = ['loc' => $loc, 'lastmod' => $lastmod, 'alternates' => $alternates];
         };
@@ -121,11 +122,13 @@ final class Sitemap
             $typeSlug = trim((string) ($def['slug'] ?? $type), '/');
             if ($typeSlug === '') continue;
 
-            // Every item of the type, in light rows and any status: a draft
-            // can be an ancestor, or sit on the same path as a published one.
+            // Every item of the type, without its content and in any status: a
+            // draft can be an ancestor, or sit on the same path as a published
+            // one.
             $nodes = [];
             $rows = App::instance()->db->fetchAll(
-                'SELECT id, slug, parent_id, slug_translations FROM items WHERE type = ?',
+                'SELECT id, slug, parent_id, slug_translations, status, published_at, updated_at
+                 FROM items WHERE type = ? ORDER BY published_at DESC, created_at DESC',
                 [$type]
             );
             foreach ($rows as $row) {
@@ -141,12 +144,14 @@ final class Sitemap
             }
             $paths = self::routePaths($nodes, $prefixes, $defaultLang, $config->isItemTypeHierarchical($type));
 
-            foreach (Item::published($type, 5000) as $item) {
-                if (!isset($paths[$defaultLang]['path'][$item->id])) continue;
+            foreach ($rows as $row) {
+                if ($row['status'] !== 'published') continue;
+                $id = (int) $row['id'];
+                $stamp = (string) ($row['updated_at'] ?? $row['published_at']);
                 $entry(
-                    fn(string $code): bool => self::owns($paths, $code, $item),
-                    fn(string $code): string => $paths[$code]['path'][$item->id],
-                    self::itemLastmod($item)
+                    fn(string $code): bool => self::owns($paths, $code, $id, Item::find(...)),
+                    fn(string $code): string => $paths[$code]['path'][$id],
+                    $stamp !== '' ? self::formatDate($stamp) : null
                 );
             }
         }
@@ -181,7 +186,7 @@ final class Sitemap
 
             foreach ($terms as $term) {
                 $entry(
-                    fn(string $code): bool => self::owns($paths, $code, $term),
+                    fn(string $code): bool => self::owns($paths, $code, $term->id, Term::find(...)),
                     fn(string $code): string => $paths[$code]['path'][$term->id],
                     null
                 );
@@ -263,24 +268,20 @@ final class Sitemap
      * The record owns its path in $lang: it's the only one there, or the
      * one the router opens there (a slug conflict, decided like the router —
      * the only case that queries the database).
+     *
+     * @param \Closure(int): (Item|Term|null) $find
      */
-    private static function owns(array $paths, string $lang, Item|Term $record): bool
+    private static function owns(array $paths, string $lang, int $id, \Closure $find): bool
     {
-        $path = $paths[$lang]['path'][$record->id] ?? null;
+        $path = $paths[$lang]['path'][$id] ?? null;
         if ($path === null) return false;
-        return $paths[$lang]['taken'][$path] === 1 || $record->ownsUrlIn($lang);
+        return $paths[$lang]['taken'][$path] === 1 || $find($id)?->ownsUrlIn($lang) === true;
     }
 
     private static function pageLastmod(string $key): ?string
     {
         $stamp = (string) Page::outline($key)?->updatedAt;
         return $stamp === '' ? null : self::formatDate($stamp);
-    }
-
-    private static function itemLastmod(Item $item): ?string
-    {
-        $stamp = $item->updatedAt !== '' ? $item->updatedAt : $item->publishedAt;
-        return $stamp !== null && $stamp !== '' ? self::formatDate($stamp) : null;
     }
 
     private static function formatDate(string $stamp): ?string

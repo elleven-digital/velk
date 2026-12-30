@@ -108,4 +108,40 @@ trait LeadFields
             }
         }
     }
+    /**
+     * Apaga as linhas que batem com `$where`, com os arquivos, e devolve
+     * quantas: as limpezas por idade e a exclusão de um formulário inteiro.
+     *
+     * Lê de 500 em 500: o spam de um formulário sob ataque não cabe na
+     * memória, e é nele que a limpeza não pode falhar.
+     *
+     * O DELETE repete o critério: entre a leitura e a exclusão a linha pode
+     * ter mudado — tirada do spam, confirmada pela pessoa, reenviada pela
+     * equipe — e aí ela fica. Os arquivos só saem depois que a linha saiu de
+     * fato.
+     *
+     * @param string $where SQL de quem chama, nunca do usuário
+     * @param list<mixed> $params
+     */
+    public static function deleteWhere(string $where, array $params): int
+    {
+        $db = App::instance()->db;
+        $table = self::TABLE;
+        $deleted = 0;
+        $lastId = 0;
+        do {
+            $rows = $db->fetchAll(
+                "SELECT * FROM {$table} WHERE id > ? AND ({$where}) ORDER BY id LIMIT 500",
+                [$lastId, ...$params]
+            );
+            foreach ($rows as $row) {
+                $lastId = (int) $row['id'];
+                if ($db->query("DELETE FROM {$table} WHERE id = ? AND ({$where})", [$lastId, ...$params])->rowCount() === 1) {
+                    self::fromRow($row)->deleteUploadedFiles();
+                    $deleted++;
+                }
+            }
+        } while (count($rows) === 500);
+        return $deleted;
+    }
 }

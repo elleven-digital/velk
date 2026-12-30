@@ -358,7 +358,7 @@ test('cleanup:incomplete-submissions NÃO varre linha bloqueada', function () {
     check(
         str_contains(
             $corpo,
-            'WHERE pending_step IS NOT NULL AND blocked_by IS NULL AND created_at < (NOW() - INTERVAL ? DAY)'
+            "deleteWhere(\n            'pending_step IS NOT NULL AND blocked_by IS NULL AND created_at < (NOW() - INTERVAL ? DAY)',"
         ),
         'a regra inteira: incompletos, não bloqueados, mais velhos que o corte'
     );
