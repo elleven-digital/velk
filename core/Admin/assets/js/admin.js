@@ -820,14 +820,11 @@ const makeRowsSortable = (rowsEl, { onReorder }) => {
 };
 
 // Valor de um campo para comparação (não para exibição — isso é readFieldText).
-// Select devolve o VALUE, não o rótulo; boolean devolve true/false — ou null
-// na aba de tradução, onde é um select com "Igual ao idioma padrão".
+// Select devolve o VALUE, não o rótulo; boolean devolve true/false.
 const readFieldValue = (fieldEl) => {
   if (!fieldEl) return null;
   const type = fieldEl.dataset.fieldType || 'text';
   if (type === 'boolean') {
-    const choice = fieldEl.querySelector('select');
-    if (choice) return choice.value === '' ? null : choice.value === '1';
     return !!fieldEl.querySelector('input[type="checkbox"]')?.checked;
   }
   if (type === 'select') return fieldEl.querySelector('select')?.value ?? null;
@@ -836,6 +833,33 @@ const readFieldValue = (fieldEl) => {
   if (type === 'radio') return fieldEl.querySelector('input[type="radio"]:checked')?.value ?? null;
   const input = fieldEl.querySelector('input, textarea');
   return input ? input.value : null;
+};
+
+// Caixa de marcar da aba de tradução (FieldRenderer::renderTranslatedBoolean).
+//
+// Acompanha a do idioma padrão até alguém a mudar neste idioma. O campo oculto
+// é o que vai no envio: vazio enquanto acompanha, "1" ou "0" quando a resposta
+// daqui é outra. Deixar a caixa como a do idioma padrão volta a acompanhar.
+const initTranslatedBoolean = (box) => {
+  const control = box.closest('.field__control');
+  const answer = control.querySelector('input[type="hidden"]');
+  const note = control.querySelector('[data-same]');
+  const main = box.form.elements[answer.name.replace(/^fields_translations\[[^\]]+\]/, 'fields')];
+
+  const sync = () => {
+    box.checked = answer.value === '' ? main.checked : answer.value === '1';
+    note.textContent = box.checked === main.checked ? note.dataset.same : note.dataset.different;
+  };
+  box.addEventListener('change', () => {
+    if (box.checked === main.checked) answer.value = '';
+    else answer.value = box.checked ? '1' : '0';
+    sync();
+  });
+  main.addEventListener('change', sync);
+  // Ao voltar para a tela sem ter salvado, o navegador remarca as caixas
+  // depois deste script.
+  window.addEventListener('pageshow', sync);
+  sync();
 };
 
 // Campos condicionais (`show_if` no site.json).
@@ -897,6 +921,7 @@ const initConditionalField = (fieldEl) => {
     el?.addEventListener('input', sync);
     el?.addEventListener('change', sync);
   });
+  window.addEventListener('pageshow', sync); // como em initTranslatedBoolean
   sync();
 };
 
@@ -2931,6 +2956,8 @@ document.addEventListener('click', (e) => {
 });
 bootEach('[data-gallery-field]', initGalleryField);
 bootEach('[data-flexible-field]', initFlexibleField);
+// Antes dos condicionais, que leem a caixa já com a resposta certa.
+bootEach('[data-translated-boolean]', initTranslatedBoolean);
 bootEach('[data-show-if]', initConditionalField);
 bootEach('[data-reveal-target]', initRevealToggle);
 bootEach('[data-sortable-table]', initSortableTable);

@@ -159,6 +159,7 @@ final class FieldRenderer
             }
             if ($herda) {
                 $field['__inherits'] = true;
+                $field['__inherited'] = $inherited;
             }
 
             // Visibilidade condicional, decidida no SERVIDOR. O JS depois só
@@ -191,7 +192,6 @@ final class FieldRenderer
             if ($type === 'group' || $type === 'tabs') {
                 // Containers receive the whole flat values array — their
                 // children resolve their own values from it.
-                $field['__inherited'] = $inherited;
                 $html .= self::render($field, $values, $namePrefix);
                 continue;
             }
@@ -1317,7 +1317,7 @@ final class FieldRenderer
     private static function renderBoolean(string $name, string $id, mixed $value, array $field): string
     {
         if (!empty($field['__inherits'])) {
-            return self::renderInheritableBoolean($name, $id, $value, $field);
+            return self::renderTranslatedBoolean($name, $id, $value, $field);
         }
         $checked = !empty($value) ? ' checked' : '';
         return sprintf(
@@ -1330,26 +1330,34 @@ final class FieldRenderer
     }
 
     /**
-     * O sim/não da aba de tradução. Uma caixa só tem marcada e desmarcada, e
-     * aqui são três respostas: igual ao idioma padrão, sim e não.
+     * O sim/não da aba de tradução: a mesma caixa, já com a resposta do idioma
+     * padrão, que ela acompanha até alguém a mudar neste idioma.
+     *
+     * A caixa não vai no envio: desmarcada ela não manda nada, e o servidor
+     * não teria como separar "não" de "ninguém mexeu". Vai o campo oculto,
+     * vazio enquanto ela acompanha e "1" ou "0" quando a resposta daqui é
+     * outra. Quem o preenche é o initTranslatedBoolean do admin.js.
      */
-    private static function renderInheritableBoolean(string $name, string $id, mixed $value, array $field): string
+    private static function renderTranslatedBoolean(string $name, string $id, mixed $value, array $field): string
     {
-        $current = $value === null ? '' : (!empty($value) ? '1' : '0');
-        $html = '<select class="input input--select" name="' . e($name) . '" id="' . e($id) . '">';
-        foreach ([
-            '' => __('fields.same_as_default_language'),
-            '1' => __('fields.boolean_yes'),
-            '0' => __('fields.boolean_no'),
-        ] as $optValue => $optLabel) {
-            $selected = $current !== '' && $current === (string) $optValue ? ' selected' : '';
-            $html .= '<option value="' . e((string) $optValue) . '"' . $selected . '>' . e($optLabel) . '</option>';
-        }
-        $html .= '</select>';
-        if (isset($field['inline_label'])) {
-            $html .= '<p class="field__help">' . e((string) $field['inline_label']) . '</p>';
-        }
-        return $html;
+        $default = !empty($field['__inherited'][self::nameOf($field)]);
+        $checked = $value === null ? $default : !empty($value);
+        $same = __('fields.same_as_default_language');
+        $different = __('fields.different_from_default_language');
+
+        return sprintf(
+            '<input type="hidden" name="%s" value="%s">'
+            . '<label class="boolean-field"><input type="checkbox" id="%s" data-translated-boolean%s> <span>%s</span></label>'
+            . '<p class="field__help" data-same="%s" data-different="%s">%s</p>',
+            e($name),
+            $checked === $default ? '' : ($checked ? '1' : '0'),
+            e($id),
+            $checked ? ' checked' : '',
+            e((string) ($field['inline_label'] ?? __('fields.boolean_yes'))),
+            e($same),
+            e($different),
+            e($checked === $default ? $same : $different)
+        );
     }
 
     /**

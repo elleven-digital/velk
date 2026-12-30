@@ -248,7 +248,7 @@ but often sit next to it in `<head>`.)
 | `gallery` | Ordered list of media references with drag-and-drop reorder. Stored as **array of integer IDs**. |
 | `file` | Reference to ANY media library entry (mirrors `image`, without the image-only restriction — video, audio, documents, archives). Stored as **integer media ID**. Optional `accept` (array of category strings: `image`, `video`, `audio`, `document`, `archive`) limits which categories the picker shows. Resolve with `file_url($id)` or `media($id)` for metadata (name, mime, size). |
 | `select` | Dropdown — define `options` as `{value: label}` |
-| `boolean` | Checkbox (true/false) |
+| `boolean` | Checkbox (true/false). `inline_label` is the text beside the box (default: "Yes"). In a language tab it follows the default language's answer until someone changes it there |
 | `number` | Numeric input, decimals included. Stored as a JSON number (`19.9`), or `null` when empty |
 | `email`, `url`, `date` | HTML5 input variants |
 | `repeater` | Repeating group of subfields. Define `fields` array on the field. Optional `title_field` names a subfield to label each collapsed row instead of `ITEM 01` — see below. |
@@ -301,9 +301,10 @@ expression language.
   `schema:validate` rejects it.
 - **Values of hidden fields are still saved.** Hidden is not deleted, so
   toggling back and forth doesn't lose what was typed.
-- **In a language tab, a blank answer follows the default language.** Leaving
-  `tem_cta` as "Same as the default language" shows the CTA fields for
-  translation whenever the default language has a CTA.
+- **In a language tab, a field nobody answered follows the default language.**
+  The `tem_cta` checkbox there comes ticked like the default language's and
+  follows it until someone changes it in that language, so the CTA fields show
+  for translation whenever the default language has a CTA.
 - A malformed condition leaves the field **visible** — disappearing from a
   config typo is worse than one extra field, and `schema:validate` catches the
   typo anyway (unknown target, self-reference, missing or duplicated operator).

@@ -170,8 +170,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   stored in them. Groups now work at any level, and `schema:validate` points
   out one that doesn't exist or includes itself.
 - **Opening and saving a translation could write answers nobody gave:** "no"
-  in every checkbox and the first option of every dropdown. Both now offer
-  "Same as the default language".
+  in every checkbox and the first option of every dropdown. A checkbox now
+  shows the default language's answer and follows it until someone changes it
+  in that language, with a note under it saying which of the two it is. A
+  dropdown starts at "Same as the default language".
 - **A stored option that left `site.json` no longer turns into the first of
   the list** on the next save; it stays visible and selected.
 - **The `link` field accepts the site's own addresses** (`/contact`, `#prices`).
@@ -179,8 +181,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   and `javascript:` are refused, with a message.
 - **`show_if` works in a flexible block just added,** each block follows its
   own field, and in a language tab a blank answer follows the default
-  language's. A conditional required field no longer blocks the save while
-  hidden.
+  language's. The fields stay right after the browser's Back button, and a
+  conditional required field no longer blocks the save while hidden.
 - **An invalid field in the tab of another language blocked the save without a
   word.** The tab now opens and the field gets the focus.
 - **The `number` field accepts decimals.** The browser refused 19.90.

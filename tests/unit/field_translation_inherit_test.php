@@ -14,6 +14,10 @@ use Velk\FieldRenderer;
  * desmarcada, e o Salvar gravava "não" no outro idioma mesmo quando o idioma
  * padrão dizia "sim" — bastava abrir a tela e salvar. O `select` sem
  * `placeholder` fazia o mesmo com a primeira opção da lista.
+ *
+ * A caixa agora mostra a resposta do idioma padrão e a acompanha até alguém
+ * mudar neste idioma; quem vai no envio é um campo oculto, vazio enquanto ela
+ * acompanha. O `select` ganhou a opção "Igual ao idioma padrão".
  */
 
 require_once dirname(__DIR__) . '/fixtures/slug_i18n_boot.php';
@@ -39,25 +43,61 @@ if (!function_exists('fti_boot')) {
     }
 }
 
+if (!function_exists('fti_caixa')) {
+    /** A caixa de marcar de uma tradução: o que aparece e o que vai no envio. */
+    function fti_caixa(string $html): array
+    {
+        check(preg_match('#<input type="checkbox"([^>]*)> <span>([^<]*)</span>#', $html, $caixa) === 1, $html);
+        check(preg_match('#<input type="hidden" name="([^"]*)" value="([^"]*)">#', $html, $oculto) === 1, $html);
+        check(preg_match('#data-same="[^"]*"[^>]*>([^<]*)<#', $html, $estado) === 1, $html);
+        // Com nome, a caixa iria no envio junto com o campo oculto.
+        check(!str_contains($caixa[1], 'name='), $caixa[0]);
+        return [str_contains($caixa[1], ' checked'), $caixa[2], $oculto[1], $oculto[2], $estado[1]];
+    }
+}
+
 const FTI_DEFS = [
     ['name' => 'destaque', 'type' => 'boolean'],
     ['name' => 'cor', 'type' => 'select', 'options' => ['azul' => 'Azul', 'verde' => 'Verde']],
 ];
 
-test('sim/não na tradução: sem tradução gravada, vem "igual ao idioma padrão"', function () {
+test('sim/não na tradução: sem resposta própria, a caixa mostra a do idioma padrão', function () {
     fti_boot();
-    $html = FieldRenderer::renderFields([FTI_DEFS[0]], [], 'fields_translations[en]');
-    check(!str_contains($html, 'type="checkbox"'), 'caixa de marcar não tem o estado "igual ao padrão"');
-    check_same(['' => ['Igual ao idioma padrão', false], 1 => ['Sim', false], 0 => ['Não', false]], fti_opcoes($html));
-    check(str_contains($html, 'name="fields_translations[en][destaque]"'), $html);
+    $nome = 'fields_translations[en][destaque]';
+    foreach ([[['destaque' => true], true], [['destaque' => false], false], [[], false]] as [$padrao, $marcada]) {
+        $html = FieldRenderer::renderFields([FTI_DEFS[0]], [], 'fields_translations[en]', $padrao);
+        check_same([$marcada, 'Sim', $nome, '', 'Igual ao idioma padrão'], fti_caixa($html));
+    }
 });
 
-test('sim/não na tradução: o que está gravado vem escolhido', function () {
+test('sim/não na tradução: a caixa leva o rótulo do campo', function () {
     fti_boot();
-    $sim = fti_opcoes(FieldRenderer::renderFields([FTI_DEFS[0]], ['destaque' => true], 'fields_translations[en]'));
-    $nao = fti_opcoes(FieldRenderer::renderFields([FTI_DEFS[0]], ['destaque' => false], 'fields_translations[en]'));
-    check_same([false, true, false], [$sim[''][1], $sim[1][1], $sim[0][1]], 'sim');
-    check_same([false, false, true], [$nao[''][1], $nao[1][1], $nao[0][1]], 'não');
+    $html = FieldRenderer::renderFields(
+        [['name' => 'destaque', 'type' => 'boolean', 'inline_label' => 'Ativo']],
+        [],
+        'fields_translations[en]',
+        ['destaque' => true]
+    );
+    check_same('Ativo', fti_caixa($html)[1]);
+    check(!str_contains($html, '<select'), $html);
+});
+
+test('sim/não na tradução: a resposta deste idioma aparece e diz que é diferente', function () {
+    fti_boot();
+    $nao = fti_caixa(FieldRenderer::renderFields([FTI_DEFS[0]], ['destaque' => false], 'fields_translations[en]', ['destaque' => true]));
+    $sim = fti_caixa(FieldRenderer::renderFields([FTI_DEFS[0]], ['destaque' => true], 'fields_translations[en]', ['destaque' => false]));
+    check_same([false, '0', 'Diferente do idioma padrão'], [$nao[0], $nao[3], $nao[4]], 'não');
+    check_same([true, '1', 'Diferente do idioma padrão'], [$sim[0], $sim[3], $sim[4]], 'sim');
+});
+
+test('sim/não na tradução: uma resposta gravada igual à do idioma padrão volta a acompanhar', function () {
+    // Gravada por uma versão antiga ou por SQL: a tela diz "igual", então tem
+    // de se comportar como igual quando o idioma padrão mudar.
+    fti_boot();
+    foreach ([true, false] as $v) {
+        $caixa = fti_caixa(FieldRenderer::renderFields([FTI_DEFS[0]], ['destaque' => $v], 'fields_translations[en]', ['destaque' => $v]));
+        check_same([$v, '', 'Igual ao idioma padrão'], [$caixa[0], $caixa[3], $caixa[4]]);
+    }
 });
 
 test('sim/não: no idioma padrão e dentro de uma linha de repetidor continua caixa de marcar', function () {
@@ -70,15 +110,15 @@ test('sim/não: no idioma padrão e dentro de uma linha de repetidor continua ca
         'fields_translations[en]'
     );
     check(str_contains($html, 'type="checkbox" name="fields_translations[en][cards][0][destaque]"'), 'linha de repetidor');
-    check(!str_contains($html, 'Igual ao idioma padrão'), 'linha de repetidor não tem o que herdar');
+    check(!str_contains($html, 'idioma padrão'), 'linha de repetidor não tem o que herdar');
 });
 
 test('sim/não na tradução: vale também dentro de grupo e aba', function () {
     fti_boot();
     $html = FieldRenderer::renderFields([
         ['type' => 'group', 'label' => 'G', 'fields' => [['type' => 'tabs', 'tabs' => [['label' => 'T', 'fields' => [FTI_DEFS[0]]]]]]],
-    ], [], 'fields_translations[en]');
-    check(str_contains($html, 'Igual ao idioma padrão'), $html);
+    ], [], 'fields_translations[en]', ['destaque' => true]);
+    check_same([true, 'Sim', 'fields_translations[en][destaque]', '', 'Igual ao idioma padrão'], fti_caixa($html));
 });
 
 test('opções na tradução: a primeira é "igual ao idioma padrão", com ou sem placeholder', function () {
