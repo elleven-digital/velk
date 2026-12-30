@@ -3,6 +3,49 @@
 All notable changes to Velk are documented in this file. Format loosely
 follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## v3.11.1 - Unreleased
+
+> **No database migration, and nothing to change in `site.json` or the
+> theme.** To also take PHP out of the way of your images, see **Upgrade
+> notes** below.
+
+### Fixed
+
+- **Uploads no longer open a database connection.** Every request to
+  `/uploads/...` ran the whole boot, so each image cost one new MySQL
+  connection. Shared hosts cap new connections per second (Hostinger: 20 for
+  the whole plan, `SQLSTATE[HY000] [2002] Operation not permitted`), and a
+  single visit to a page with 50 images went past it: broken images and 503s.
+  The engine now answers `/uploads/...` before connecting, so the upgrade
+  alone fixes sites already running. Path check, `Range` and the SVG
+  `sandbox` policy are the same.
+- **`nginx.conf.example` served no uploaded image.** The static-assets block
+  caught `/uploads/*.png` (and the other image types) and looked for it
+  outside `storage/`: 404.
+- **A `.php` inside `storage/uploads/` had its source served** at
+  `/uploads/...`. The media library never stores one, but a file left there by
+  other means is now a 404.
+
+### Changed
+
+- **New installs serve uploads without PHP.** `.htaccess.example` and
+  `nginx.conf.example` deliver images, PDF and video straight from
+  `storage/uploads/`; the rest of `storage/` stays blocked. SVG goes out with
+  `Content-Security-Policy: sandbox`, or through the engine when the server
+  has no `mod_headers`. GIF, video and PDF joined the 30-day cache.
+
+### Upgrade notes
+
+- The upgrade doesn't touch your live `.htaccess`. To get the direct
+  delivery, copy from the new `.htaccess.example` the whole "Uploads,
+  straight from disk" block (it must stay **above** "Block direct access to
+  internal directories"), the `mod_mime` block, the new `ExpiresByType` lines
+  and, **together with the SVG rule**, the `VELK_THEME_FILE` / `FilesMatch`
+  lines inside the last `mod_headers` block. On nginx, copy the three
+  `/uploads/` locations.
+- `theme/functions.php` no longer runs for `/uploads/...`. A theme that used
+  it to guard or change those files needs another way.
+
 ## v3.11.0 - 2026-11-18
 
 > **Two database migrations** (three new tables, `registrations`,

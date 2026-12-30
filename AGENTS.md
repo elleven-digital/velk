@@ -840,7 +840,13 @@ that prefix.
 - `/{item-type-slug}/{item-slug}` → single item
 - `/{taxonomy-slug}/{term-slug}` → taxonomy term archive
 - `/admin` → admin panel
-- `/uploads/...` → media files
+- `/uploads/...` → media files. Images, PDF and video come straight from
+  `storage/uploads/` when the server config has the rule (`.htaccess.example`,
+  `nginx.conf.example`); everything else, and any site with an older
+  `.htaccess`, goes through `UploadController::respond()`, called by
+  `App::register()` **before the database, the session and
+  `theme/functions.php`**. Keep it that way: shared hosts cap new MySQL
+  connections per second, and a page asks for dozens of images at once.
 - `/theme/...` → theme assets (CSS, JS, images)
 - `POST /forms/{id}` → form submit; `GET /registration/{64-hex token}` and
   `POST /registration` → registration link and buttons. Only these are taken:

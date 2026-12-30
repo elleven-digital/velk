@@ -6,6 +6,22 @@ namespace Velk;
 
 final class UploadController
 {
+    /**
+     * A resposta de um GET/HEAD em /uploads/..., ou null se o pedido é outro.
+     * Roda antes do banco e da sessão (App::register()): só pode depender do
+     * Config.
+     */
+    public static function respond(Request $request): ?Response
+    {
+        if (!$request->isGet() && !$request->isHead()) {
+            return null;
+        }
+        if (!preg_match('#^/uploads/(?P<path>.+)$#', $request->path, $m)) {
+            return null;
+        }
+        return (new self())->serve($request, ['path' => $m['path']]);
+    }
+
     public function serve(Request $request, array $params): Response
     {
         $path = (string) ($params['path'] ?? '');
@@ -26,6 +42,11 @@ final class UploadController
             return Response::notFound();
         }
         if (!is_file($file)) {
+            return Response::notFound();
+        }
+        // A biblioteca de mídia nunca grava .php, nem `x.php.jpg`; se um
+        // apareceu aqui (FTP, invasão), o fonte dele não é conteúdo público.
+        if (preg_match('/\.(?:php\d*|phtml|phps|phar)(?:\.|$)/i', basename($file)) === 1) {
             return Response::notFound();
         }
 

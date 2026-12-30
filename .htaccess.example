@@ -34,6 +34,25 @@ AddDefaultCharset UTF-8
     # replaces, the internal-dir and FilesMatch rules below.
     RewriteRule "(^|/)\.(?!well-known/)" - [F,L]
 
+    # ─── Uploads, straight from disk ────────────────────────────────────
+    # /uploads/... lives in storage/uploads/, which the next rule blocks.
+    # Serving media here, without PHP, is what keeps a page full of images
+    # from piling up PHP processes. [END] (not [L]) is what lets the rewritten
+    # path past that block; a direct request to /storage/... is still refused.
+    #
+    # Only these extensions, and never a name with .php in it (`x.php.jpg`
+    # runs as PHP under some AddHandler setups). Anything else (audio, zip,
+    # Office files) falls through to index.php, and the engine serves it.
+    RewriteCond %{REQUEST_URI} !\.(?:php\d*|phtml|phps|phar)(?:[./]|$) [NC]
+    RewriteRule ^uploads/(.+\.(?:jpe?g|png|gif|webp|avif|pdf|mp4|webm|mov))$ storage/uploads/$1 [END]
+
+    # An SVG can carry script, so it must leave with the sandbox header set
+    # at the bottom of this file. Without mod_headers the engine serves it.
+    <IfModule mod_headers.c>
+        RewriteCond %{REQUEST_URI} !\.(?:php\d*|phtml|phps|phar)(?:[./]|$) [NC]
+        RewriteRule ^uploads/(.+\.svg)$ storage/uploads/$1 [END]
+    </IfModule>
+
     # ─── Block direct access to internal directories ────────────────────
     # These never serve over HTTP. Returning 403 (instead of letting the
     # rewrite below catch them) keeps engine code, env files, and uploads
@@ -55,9 +74,8 @@ AddDefaultCharset UTF-8
     RewriteRule ^ - [L]
 
     # ─── Front controller ───────────────────────────────────────────────
-    # Everything else lands on index.php — pretty URLs, /admin, /uploads/...
-    # (uploads are served by the engine, not as static files, because the
-    # storage/ directory is blocked above).
+    # Everything else lands on index.php — pretty URLs, /admin, and the
+    # uploads the rule at the top didn't take.
     RewriteRule ^ index.php [L]
 </IfModule>
 
@@ -79,6 +97,17 @@ AddDefaultCharset UTF-8
     </IfModule>
 </FilesMatch>
 
+# Media types an older server may not know. Without a Content-Type, `nosniff`
+# below would keep the browser from showing the file.
+<IfModule mod_mime.c>
+    AddType image/webp .webp
+    AddType image/avif .avif
+    AddType image/svg+xml .svg
+    AddType video/mp4 .mp4
+    AddType video/webm .webm
+    AddType video/quicktime .mov
+</IfModule>
+
 # Long-lived caching for static assets. Filenames should change when the
 # content changes (cache-busting) — otherwise drop the immutable directive.
 <IfModule mod_expires.c>
@@ -90,6 +119,11 @@ AddDefaultCharset UTF-8
     ExpiresByType image/webp "access plus 1 month"
     ExpiresByType image/avif "access plus 1 month"
     ExpiresByType image/svg+xml "access plus 1 month"
+    ExpiresByType image/gif "access plus 1 month"
+    ExpiresByType video/mp4 "access plus 1 month"
+    ExpiresByType video/webm "access plus 1 month"
+    ExpiresByType video/quicktime "access plus 1 month"
+    ExpiresByType application/pdf "access plus 1 month"
     ExpiresByType font/woff2 "access plus 1 year"
     ExpiresByType font/woff "access plus 1 year"
 </IfModule>
@@ -101,4 +135,16 @@ AddDefaultCharset UTF-8
     Header set X-Frame-Options "SAMEORIGIN"
     Header set Referrer-Policy "strict-origin-when-cross-origin"
     # Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains"
+
+    # An uploaded SVG opened by its URL must not run script on this origin.
+    # <img> is unaffected. The theme's own SVGs are trusted and stay as they
+    # are; the condition is written as an exception so that, if a server
+    # ignores it, the header is sent rather than lost.
+    <IfModule mod_setenvif.c>
+        SetEnvIf Request_URI "/theme/" VELK_THEME_FILE
+        SetEnvIf Request_URI "/uploads/" !VELK_THEME_FILE
+    </IfModule>
+    <FilesMatch "\.[sS][vV][gG]$">
+        Header set Content-Security-Policy "sandbox" env=!VELK_THEME_FILE
+    </FilesMatch>
 </IfModule>

@@ -25,6 +25,9 @@ final class App
     /** URL prefix when Velk is mounted under a subdirectory (e.g., "/velk"). Empty when at host root. */
     public string $basePath = '';
 
+    /** A resposta de /uploads/, decidida antes do banco — ver register(). */
+    private ?Response $uploadResponse = null;
+
     public function __construct(Config $config)
     {
         $this->config = $config;
@@ -56,6 +59,24 @@ final class App
     public function register(): void
     {
         $dbConfig = $this->config->get('database');
+
+        // /uploads/ é respondido antes de tudo, sem banco e sem sessão: cada
+        // imagem é uma requisição, e hospedagem compartilhada limita as
+        // conexões NOVAS de MySQL por segundo (na Hostinger, 20 para a conta
+        // toda) — uma página com 50 fotos estourava o limite sozinha. O
+        // .htaccess.example já entrega a maioria dos uploads sem PHP; isto
+        // vale para os sites com o .htaccess antigo, que o upgrade não troca,
+        // e para o que aquela regra deixa passar.
+        // Neste caminho `db`, `session` e `router` nunca existem: nada que
+        // rode nele pode usá-los.
+        if (PHP_SAPI !== 'cli') {
+            $this->basePath = $this->resolveBasePath();
+            $this->request = Request::capture($this->basePath);
+            $this->uploadResponse = UploadController::respond($this->request);
+            if ($this->uploadResponse !== null) {
+                return;
+            }
+        }
 
         // Step 0 — theme must be installed (it brings site.json with the schema).
         // CLI is allowed to boot without a theme so commands like `install` and
@@ -190,7 +211,6 @@ final class App
             require_once $themeFunctions;
         }
 
-        $this->router->get('/uploads/{path:.+}', [UploadController::class, 'serve']);
         $this->router->get('/theme/{path:.+}', [ThemeAssetController::class, 'serve']);
         $this->router->post('/forms/{id}', [PublicFormController::class, 'submit']);
         AdminRouter::register($this->router, $this->config);
@@ -251,7 +271,8 @@ final class App
 
     public function run(): void
     {
-        $response = AdminRouter::noIndex($this->request, $this->router->dispatch($this->request), $this->config);
+        $response = $this->uploadResponse
+            ?? AdminRouter::noIndex($this->request, $this->router->dispatch($this->request), $this->config);
         $response = PublicCsp::apply($this->request, $response, $this->config);
         $response->send();
     }
