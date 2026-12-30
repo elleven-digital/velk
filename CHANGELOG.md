@@ -124,7 +124,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - **`robots.txt.example` no longer announces a sitemap at `example.com`.** The
   line comes commented out, to be filled in with the site's domain.
 - **For code that calls the engine directly:** `Page::withAllRows()` is gone;
-  use `Page::outline($key)` for addresses and lists. New:
+  use `Page::outline($key)` for addresses and lists. So is
+  `PublicCsp::isHttps()`; use `Request::isHttps($_SERVER)`. New:
   `Database::remember()`, `Database::inTransaction()`, `Item::titles()`,
   `Item::countsByType()`, `Request::text()`. Theme helpers keep their
   signatures.
@@ -310,6 +311,9 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   Current subscribers aren't touched.
 - **Scripts that call `item:create`** on a type with `templates` must send
   `template`. Older versions accept it too.
+- **A theme that signs members in by `fetch` and stays on the page** must load
+  a page after it: the form token is renewed, and the one printed before no
+  longer works.
 - **Nobody is signed out by the upgrade,** except on a local address with a
   port (`localhost:8080`), where the cookie has a new name.
 

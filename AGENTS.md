@@ -804,7 +804,8 @@ is written through it: in `theme/functions.php`, use `$db->query()`.
 
 **A list doesn't need the content.** `Page::outline($key)`,
 `Item::titles($type)` and `Item::countsByType()` read only what a link, a menu
-or a picker shows; `Page::findByKey()` and `items()` bring every field.
+or a picker shows; `Page::findByKey()` and `items()` bring every field. The
+titles that come this way are the default language's.
 
 **Dates follow `APP_TIMEZONE`.** The connection's clock is set to the site's
 time zone, so a date filled by MySQL (`NOW()`, a `created_at` default) and one
@@ -4090,6 +4091,11 @@ redirect, and the theme navigates; without a page waiting there is no
 (`Request::selfUrl()`) — never store or redirect to the raw `REQUEST_URI`:
 `//other.com/account` is routed as `/account`, and as a `Location` it is
 another domain.
+
+Signing in renews the form token, so the `_csrf` printed on the page before it
+no longer works. A theme that sends the login, the sign-up or the new password
+by `fetch` always loads a page after the success: the one in `redirect`, or the
+current one again.
 
 ### Admin panel
 
