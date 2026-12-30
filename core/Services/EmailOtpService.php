@@ -49,7 +49,7 @@ final class EmailOtpService
         $issuedLastHour = (int) $db->fetchColumn(
             'SELECT COUNT(*) FROM email_otp_codes
              WHERE subject_type = ? AND subject_id = ?
-               AND created_at > DATE_SUB(NOW(), INTERVAL 1 HOUR)',
+               AND created_at BETWEEN DATE_SUB(NOW(), INTERVAL 1 HOUR) AND NOW()',
             [$subjectType, $subjectId]
         );
         if ($issuedLastHour >= self::MAX_CODES_PER_HOUR) {
@@ -164,7 +164,7 @@ final class EmailOtpService
         // tz-split problem as the expiry writes above.
         $elapsed = App::instance()->db->fetchColumn(
             'SELECT TIMESTAMPDIFF(SECOND, created_at, NOW()) FROM email_otp_codes
-             WHERE subject_type = ? AND subject_id = ?
+             WHERE subject_type = ? AND subject_id = ? AND created_at <= NOW()
              ORDER BY id DESC LIMIT 1',
             [$subjectType, $subjectId]
         );

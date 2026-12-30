@@ -59,7 +59,7 @@ final class RateLimiterService
         $hits = (int) $db->fetchColumn(
             'SELECT COUNT(*) FROM rate_limit_hits
              WHERE bucket = ? AND key_value = ?
-               AND created_at > DATE_SUB(NOW(), INTERVAL ? MINUTE)',
+               AND created_at BETWEEN DATE_SUB(NOW(), INTERVAL ? MINUTE) AND NOW()',
             [$this->bucket, $key, $this->windowMinutes]
         );
 
@@ -70,7 +70,7 @@ final class RateLimiterService
         $row = $db->fetch(
             'SELECT created_at FROM rate_limit_hits
              WHERE bucket = ? AND key_value = ?
-               AND created_at > DATE_SUB(NOW(), INTERVAL ? MINUTE)
+               AND created_at BETWEEN DATE_SUB(NOW(), INTERVAL ? MINUTE) AND NOW()
              ORDER BY created_at ASC LIMIT 1',
             [$this->bucket, $key, $this->windowMinutes]
         );

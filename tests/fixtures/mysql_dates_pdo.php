@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 /**
  * SQLite em memória que entende as datas do MySQL usadas pelo motor (NOW(),
- * DATE_SUB, DATE_ADD), para testar os serviços que deixam a conta do tempo
+ * DATE_SUB, DATE_ADD, TIMESTAMPDIFF em segundos), para testar os serviços que deixam a conta do tempo
  * com o banco.
  *
  * `$between` roda antes de um SQL ser preparado e recebe o texto original: é
@@ -36,6 +36,11 @@ if (!class_exists('MysqlDatesPdo', false)) {
                     strtolower($m[3])
                 ),
                 $query
+            );
+            $sql = preg_replace(
+                '/TIMESTAMPDIFF\(SECOND,\s*(\w+),\s*NOW\(\)\)/i',
+                "(strftime('%s', 'now') - strftime('%s', $1))",
+                (string) $sql
             );
             return parent::prepare(str_ireplace('NOW()', "datetime('now')", (string) $sql), $options);
         }

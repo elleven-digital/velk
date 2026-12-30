@@ -32,6 +32,28 @@ final class Database
                 PDO::ATTR_EMULATE_PREPARES => false,
             ]
         ));
+
+        if (($config['driver'] ?? 'mysql') === 'mysql') {
+            try {
+                $this->pdo->exec(self::clockSql());
+            } catch (\PDOException) {
+                // Só os fusos além de +13:00, no MySQL 5.7 e no MariaDB: fica
+                // o relógio do servidor.
+            }
+        }
+    }
+
+    /**
+     * Acerta o relógio da conexão pelo do site (APP_TIMEZONE, que o Bootstrap
+     * já pôs no PHP). As colunas que o banco preenche (`created_at`,
+     * `updated_at`) saíam na hora do servidor MySQL, quase sempre UTC, e o
+     * painel mostrava o contato das 20h30 como das 23h30. O deslocamento, e
+     * não o nome do fuso, porque os nomes dependem de tabelas que a
+     * hospedagem raramente carrega.
+     */
+    public static function clockSql(): string
+    {
+        return "SET time_zone = '" . date('P') . "'";
     }
 
     /**

@@ -66,6 +66,10 @@ final class LoginAttemptService
      * The query reads two counts (per-email + per-IP). Both are O(log
      * n) with the indexes from the migration, so this is cheap even
      * with millions of attempt rows.
+     *
+     * Up to NOW(), not beyond: rows written before v3.12.0 carry the MySQL
+     * server's clock (usually UTC) and may sit hours ahead of the site's —
+     * counting them would keep someone locked long after the window.
      */
     public function checkLock(string $email, string $ip): array
     {
@@ -74,14 +78,14 @@ final class LoginAttemptService
         $emailFails = (int) $db->fetchColumn(
             'SELECT COUNT(*) FROM login_attempts
              WHERE email = ? AND succeeded = 0
-               AND attempted_at > DATE_SUB(NOW(), INTERVAL ? MINUTE)',
+               AND attempted_at BETWEEN DATE_SUB(NOW(), INTERVAL ? MINUTE) AND NOW()',
             [$email, self::WINDOW_MINUTES]
         );
 
         $ipFails = (int) $db->fetchColumn(
             'SELECT COUNT(*) FROM login_attempts
              WHERE ip = ? AND succeeded = 0
-               AND attempted_at > DATE_SUB(NOW(), INTERVAL ? MINUTE)',
+               AND attempted_at BETWEEN DATE_SUB(NOW(), INTERVAL ? MINUTE) AND NOW()',
             [$ip, self::WINDOW_MINUTES]
         );
 
@@ -101,7 +105,7 @@ final class LoginAttemptService
             $row = $db->fetch(
                 'SELECT attempted_at FROM login_attempts
                  WHERE email = ? AND succeeded = 0
-                   AND attempted_at > DATE_SUB(NOW(), INTERVAL ? MINUTE)
+                   AND attempted_at BETWEEN DATE_SUB(NOW(), INTERVAL ? MINUTE) AND NOW()
                  ORDER BY attempted_at ASC LIMIT 1',
                 [$email, self::WINDOW_MINUTES]
             );
@@ -109,7 +113,7 @@ final class LoginAttemptService
             $row = $db->fetch(
                 'SELECT attempted_at FROM login_attempts
                  WHERE ip = ? AND succeeded = 0
-                   AND attempted_at > DATE_SUB(NOW(), INTERVAL ? MINUTE)
+                   AND attempted_at BETWEEN DATE_SUB(NOW(), INTERVAL ? MINUTE) AND NOW()
                  ORDER BY attempted_at ASC LIMIT 1',
                 [$ip, self::WINDOW_MINUTES]
             );

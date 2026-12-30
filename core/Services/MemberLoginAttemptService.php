@@ -41,14 +41,14 @@ final class MemberLoginAttemptService
         $emailFails = (int) $db->fetchColumn(
             'SELECT COUNT(*) FROM member_login_attempts
              WHERE email = ? AND succeeded = 0
-               AND attempted_at > DATE_SUB(NOW(), INTERVAL ? MINUTE)',
+               AND attempted_at BETWEEN DATE_SUB(NOW(), INTERVAL ? MINUTE) AND NOW()',
             [$email, self::WINDOW_MINUTES]
         );
 
         $ipFails = (int) $db->fetchColumn(
             'SELECT COUNT(*) FROM member_login_attempts
              WHERE ip = ? AND succeeded = 0
-               AND attempted_at > DATE_SUB(NOW(), INTERVAL ? MINUTE)',
+               AND attempted_at BETWEEN DATE_SUB(NOW(), INTERVAL ? MINUTE) AND NOW()',
             [$ip, self::WINDOW_MINUTES]
         );
 
@@ -64,7 +64,7 @@ final class MemberLoginAttemptService
             $row = $db->fetch(
                 'SELECT attempted_at FROM member_login_attempts
                  WHERE email = ? AND succeeded = 0
-                   AND attempted_at > DATE_SUB(NOW(), INTERVAL ? MINUTE)
+                   AND attempted_at BETWEEN DATE_SUB(NOW(), INTERVAL ? MINUTE) AND NOW()
                  ORDER BY attempted_at ASC LIMIT 1',
                 [$email, self::WINDOW_MINUTES]
             );
@@ -72,7 +72,7 @@ final class MemberLoginAttemptService
             $row = $db->fetch(
                 'SELECT attempted_at FROM member_login_attempts
                  WHERE ip = ? AND succeeded = 0
-                   AND attempted_at > DATE_SUB(NOW(), INTERVAL ? MINUTE)
+                   AND attempted_at BETWEEN DATE_SUB(NOW(), INTERVAL ? MINUTE) AND NOW()
                  ORDER BY attempted_at ASC LIMIT 1',
                 [$ip, self::WINDOW_MINUTES]
             );
