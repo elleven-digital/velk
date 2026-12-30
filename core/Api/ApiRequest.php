@@ -79,24 +79,15 @@ final class ApiRequest
         return min(100, max(1, $this->intQuery('per_page') ?? 20));
     }
 
-    /** A mesma regra do PublicCsp (e do Session): HTTPS direto ou atrás de proxy. */
     public function isSecure(): bool
     {
-        return PublicCsp::isHttps($this->request);
+        return Request::isHttps($this->request->server);
     }
 
     /** Host de desenvolvimento, onde a API aceita HTTP sem TLS. */
     public function isLocalHost(): bool
     {
-        $host = strtolower(trim((string) ($this->request->server['HTTP_HOST'] ?? '')));
-        if (preg_match('/^\[([^\]]+)\](?::\d+)?$/', $host, $m) === 1) {
-            $host = $m[1]; // IPv6: [::1]:8080
-        } else {
-            $host = (string) preg_replace('/:\d+$/', '', $host);
-        }
-        return in_array($host, ['localhost', '127.0.0.1', '::1'], true)
-            || str_ends_with($host, '.test')
-            || str_ends_with($host, '.localhost');
+        return $this->request->isLocalHost();
     }
 
     /** Inteiro da query string, ou null se ausente ou não numérico. */

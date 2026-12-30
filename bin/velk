@@ -884,8 +884,8 @@ $commands = [
             }
         }
 
-        if ($usesRegistration && trim((string) $app->config->get('app.url', '')) === '') {
-            $warnings[] = 'APP_URL is empty and a form uses registration: the confirmation link in the e-mail would take its host from the request. Set APP_URL in .env.';
+        if (($usesRegistration || $app->config->isMembersEnabled()) && trim((string) $app->config->get('app.url', '')) === '') {
+            $warnings[] = 'APP_URL is empty and the site sends links by e-mail (registrations, new password): they would take their host from the request, which a visitor can forge. Set APP_URL in .env.';
         }
 
         // Formulários criados no painel: o que depende do banco.

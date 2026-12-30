@@ -965,10 +965,23 @@ paths like `/blog` — they break in subdirectory installs.
   `Velk\PublicCsp`), see
   [Content Security Policy](#content-security-policy-public-site).
 - **PDO with prepared statements** throughout. No string interpolation in SQL.
+- **Set `APP_URL` in `.env` on every public site.** Without it, a link in an
+  e-mail (new password, registration) takes its host from the request, and
+  whoever asks for someone else's new password can forge that header. The
+  dashboard warns administrators while it is empty.
+- **An editor is trusted with code.** The two panel roles differ only in who
+  manages users and API tokens: an editor also edits the tracking scripts
+  (`/admin/scripts`, printed as they are on every page) and the HTML of a
+  richtext. Don't give the role to someone who shouldn't run code on the site.
 - Sensitive files (`config/env.php`, `*.json`, `*.md`, `*.lock`, `.env`,
-  `.example`) and internal directories (`core/`, `config/`, `migrations/`,
-  `storage/`, `bin/`, `vendor/`, plus all PHP files inside `theme/`) are
-  blocked by the root `.htaccess`.
+  `.example`, dumps, logs), the copies an editor or an FTP client leaves
+  behind (`functions.php~`, `functions.php.old`, `x.phtml`) and internal
+  directories (`core/`, `config/`, `migrations/`, `storage/`, `bin/`,
+  `vendor/`, plus all PHP files inside `theme/`) are blocked by the root
+  `.htaccess`. The same list is in `nginx.conf.example` and, for servers with
+  neither, in `ThemeAssetController` — change the three together
+  (`private_files_test.php` holds them to one list). An existing site keeps
+  its own `.htaccess` on an upgrade.
 
 ## Richtext blocks
 

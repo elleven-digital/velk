@@ -262,7 +262,9 @@ if (!function_exists('app_origin')) {
      * APP_BASE_PATH in .env.example for that, added separately by
      * url()/absolute_path_url()). Falls back to the current request's
      * scheme + Host header when APP_URL is unset, so these still work
-     * before `.env` is configured.
+     * before `.env` is configured. The Host header is whatever the client
+     * sent: on a public site set APP_URL, or a forged one ends up in an
+     * emailed link (the dashboard warns admins about it).
      *
      * Deliberately NOT the same fallback as absolute_url(), which
      * degrades to a root-relative URL when APP_URL is empty — harmless
@@ -275,7 +277,7 @@ if (!function_exists('app_origin')) {
         if ($configured !== '') {
             return $configured;
         }
-        $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
+        $scheme = \Velk\Request::isHttps($_SERVER) ? 'https' : 'http';
         $host = (string) ($_SERVER['HTTP_HOST'] ?? 'localhost');
         return $scheme . '://' . $host;
     }

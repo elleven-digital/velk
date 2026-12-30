@@ -47,6 +47,33 @@ final class Request
         return $norm($refHost) === $norm($ownHost) ? $referer : null;
     }
 
+    /**
+     * HTTPS direto (`HTTPS`, do Apache ou do nginx) ou atrás de quem termina
+     * o TLS e fala HTTP com o servidor (`X-Forwarded-Proto`, de uma CDN ou de
+     * um balanceador).
+     *
+     * @param array<string,mixed> $server `$_SERVER`
+     */
+    public static function isHttps(array $server): bool
+    {
+        return (!empty($server['HTTPS']) && strtolower((string) $server['HTTPS']) !== 'off')
+            || ($server['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https';
+    }
+
+    /** Host de desenvolvimento: localhost, loopback, *.test e *.localhost. */
+    public function isLocalHost(): bool
+    {
+        $host = strtolower(trim((string) ($this->server['HTTP_HOST'] ?? '')));
+        if (preg_match('/^\[([^\]]+)\](?::\d+)?$/', $host, $m) === 1) {
+            $host = $m[1]; // IPv6: [::1]:8080
+        } else {
+            $host = (string) preg_replace('/:\d+$/', '', $host);
+        }
+        return in_array($host, ['localhost', '127.0.0.1', '::1'], true)
+            || str_ends_with($host, '.test')
+            || str_ends_with($host, '.localhost');
+    }
+
     public function __construct(
         string $method,
         string $path,

@@ -832,6 +832,7 @@ return [
     'dashboard.title'    => 'Escritorio',
     'dashboard.subtitle' => 'Resumen del sitio {site}',
     'dashboard.view_site' => 'Ver sitio',
+    'dashboard.missing_app_url' => 'La dirección del sitio no está definida en el servidor. Completa <code>APP_URL</code> en el archivo <code>.env</code> (por ejemplo, <code>{url}</code>). Sin ella, el enlace de nueva contraseña enviado por correo puede llevar a una dirección falsa.',
     'dashboard.section_content' => 'Contenido',
     'dashboard.manage'   => 'Gestionar',
     'dashboard.section_pages' => 'Páginas',

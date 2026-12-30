@@ -195,3 +195,12 @@ test('Sitemap::resolveBaseUrl(): subdir /velk, APP_URL vazio (fallback) — já 
         check_same('https://example.com/velk', sitemap_base_url());
     });
 });
+
+test('app_origin(): sem APP_URL, HTTPS atrás de proxy ou CDN sai como https', function () {
+    url_conv_app();
+    $origin = static fn(array $server): string => with_server($server + ['HTTPS' => null, 'HTTP_X_FORWARDED_PROTO' => null, 'HTTP_HOST' => 'site.com'], static fn() => app_origin());
+    check_same('https://site.com', $origin(['HTTP_X_FORWARDED_PROTO' => 'https']), 'a CDN atende em https e fala http com o servidor');
+    check_same('https://site.com', $origin(['HTTPS' => 'on']));
+    check_same('http://site.com', $origin(['HTTPS' => 'off']));
+    check_same('http://site.com', $origin([]));
+});

@@ -832,6 +832,7 @@ return [
     'dashboard.title'    => 'Painel',
     'dashboard.subtitle' => 'Visão geral do site {site}',
     'dashboard.view_site' => 'Ver site',
+    'dashboard.missing_app_url' => 'O endereço do site não está definido no servidor. Preencha <code>APP_URL</code> no arquivo <code>.env</code> (por exemplo, <code>{url}</code>). Sem ele, o link de nova senha enviado por e-mail pode levar a um endereço falso.',
     'dashboard.section_content' => 'Conteúdo',
     'dashboard.manage'   => 'Gerenciar',
     'dashboard.section_pages' => 'Páginas',

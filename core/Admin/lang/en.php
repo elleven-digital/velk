@@ -832,6 +832,7 @@ return [
     'dashboard.title'    => 'Dashboard',
     'dashboard.subtitle' => 'Overview of the {site} site',
     'dashboard.view_site' => 'View site',
+    'dashboard.missing_app_url' => 'The site address is not set on the server. Fill in <code>APP_URL</code> in the <code>.env</code> file (for example, <code>{url}</code>). Without it, the new-password link sent by e-mail could lead to a fake address.',
     'dashboard.section_content' => 'Content',
     'dashboard.manage'   => 'Manage',
     'dashboard.section_pages' => 'Pages',

@@ -2,6 +2,7 @@
 /** @var array<string, array{label:string,count:int}> $stats */
 /** @var array $pages */
 /** @var array $taxonomies */
+/** @var ?string $missingAppUrl endereço a sugerir, quando falta o APP_URL */
 $siteName = (string) ($config->site('site.name') ?? 'Velk');
 ?>
 <div class="page-header">
@@ -13,6 +14,10 @@ $siteName = (string) ($config->site('site.name') ?? 'Velk');
         <a class="button button--ghost" href="<?= e(url('/')) ?>" target="_blank" rel="noopener"><?= __('dashboard.view_site') ?></a>
     </div>
 </div>
+
+<?php if ($missingAppUrl !== null): ?>
+    <div class="flash flash--warning"><span><?= __('dashboard.missing_app_url', ['url' => $missingAppUrl]) ?></span></div>
+<?php endif; ?>
 
 <?php if (!empty($stats)): ?>
     <div class="section-header">

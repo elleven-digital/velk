@@ -121,7 +121,7 @@ final class Session
                 // reverse-proxy / Cloudflare case (X-Forwarded-Proto
                 // header), since most production deploys terminate TLS
                 // upstream and forward the original protocol info.
-                'secure' => self::isHttps(),
+                'secure' => Request::isHttps($_SERVER),
             ]);
             // Headers já enviados (erro fatal no meio do render, saída
             // acidental antes) fariam session_start() emitir warning e
@@ -159,7 +159,7 @@ final class Session
             'path' => '/',
             'httponly' => true,
             'samesite' => 'Lax',
-            'secure' => self::isHttps(),
+            'secure' => Request::isHttps($_SERVER),
         ]);
     }
 
@@ -326,28 +326,6 @@ final class Session
             ini_set('session.gc_probability', '1');
             ini_set('session.gc_divisor', '100');
         }
-    }
-
-    /**
-     * Best-effort HTTPS detection. Two signals:
-     *   1. PHP's HTTPS server var — present and non-"off" when the web
-     *      server itself terminated TLS (Apache mod_ssl, nginx ssl_*).
-     *   2. X-Forwarded-Proto — set by reverse proxies, load balancers,
-     *      and CDN/edge services (Cloudflare, AWS ALB, etc.) when they
-     *      handle TLS upstream and pass plaintext to the origin.
-     *
-     * Either being true means the original request reached us over
-     * HTTPS — safe to mark cookies Secure.
-     */
-    private static function isHttps(): bool
-    {
-        if (!empty($_SERVER['HTTPS']) && strtolower((string) $_SERVER['HTTPS']) !== 'off') {
-            return true;
-        }
-        if (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https') {
-            return true;
-        }
-        return false;
     }
 
     public function get(string $key, mixed $default = null): mixed

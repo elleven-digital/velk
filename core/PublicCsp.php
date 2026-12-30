@@ -150,7 +150,7 @@ final class PublicCsp
             }
         }
 
-        foreach (self::headers(self::settings($config), self::nonce(), self::isHttps($request)) as [$name, $value]) {
+        foreach (self::headers(self::settings($config), self::nonce(), Request::isHttps($request->server)) as [$name, $value]) {
             $response->header($name, $value);
         }
         return $response;
@@ -241,14 +241,6 @@ final class PublicCsp
             $sources['form'][] = 'https://checkout.stripe.com';
         }
         return $sources;
-    }
-
-    /** A mesma regra do `Session::isHttps()`: HTTPS direto ou atrás de proxy. */
-    public static function isHttps(Request $request): bool
-    {
-        $server = $request->server;
-        return (!empty($server['HTTPS']) && strtolower((string) $server['HTTPS']) !== 'off')
-            || ($server['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https';
     }
 
     /**
