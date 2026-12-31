@@ -233,7 +233,6 @@ return [
     'pages.no_custom_fields_template'  => 'O template selecionado não declara campos personalizados.',
     'pages.no_custom_fields_json'      => 'Esta página não possui campos personalizados em <code>site.json</code>.',
     'pages.seo_help'                   => 'Como esta página aparece em buscas, na aba do navegador e em previews compartilhados.',
-    'pages.translating_note_json_hint' => 'Título e URL desta página vêm de <code>site.json</code> no idioma default — aqui você só edita as traduções.',
     'pages.field_slug'                 => 'Slug (URL)',
     'pages.updated_at'                 => 'Última atualização: {date}',
     'pages.confirm_delete_self'        => 'Excluir esta página? Esta ação não pode ser desfeita.',
@@ -294,7 +293,6 @@ return [
     'terms.field_name'       => 'Nome',
     'terms.field_parent'     => 'Termo pai',
     'terms.parent_none'      => '— sem pai —',
-    'terms.translating_note' => 'Termo pai é compartilhado entre idiomas.',
 
     'terms.error_taxonomy_not_found' => "Taxonomia '{taxonomy}' não encontrada.",
     'terms.error_term_not_found'     => 'Termo não encontrado.',
@@ -312,9 +310,7 @@ return [
 
     // traduções (o topo das abas de idioma)
     'translation.active'                => 'Tradução ativa',
-    'translation.uses_tab'              => 'O site em {lang} usa só o que está nesta aba.',
     'translation.uses_default'          => 'O site em {lang} usa o conteúdo em {default}.',
-    'translation.common_fields'         => 'Os campos iguais em todos os idiomas ficam na aba {default}.',
     'translation.error_title_required' => 'A tradução em {lang} está ativa e precisa de um título.',
     'translation.error_name_required'  => 'A tradução em {lang} está ativa e precisa de um nome.',
 

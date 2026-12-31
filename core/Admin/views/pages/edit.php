@@ -157,8 +157,6 @@ $defaultTitleDisplay = $isCustom ? ($values['title'] ?? '') : (string) ($pageCon
             <div class="lang-panel" data-lang-panel="<?= e($lang->code) ?>" hidden>
                 <?php
                 $active = $page->hasTranslationIn($lang->code);
-                $hasCommonFields = \Velk\FieldRenderer::commonFields([...$fieldDefs, ...$seoFields]) !== [];
-                $translationNote = $isCustom ? '' : __('pages.translating_note_json_hint');
                 include __DIR__ . '/../layout/_translation_switch.php';
                 ?>
 

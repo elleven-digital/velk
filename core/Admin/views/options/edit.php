@@ -63,8 +63,6 @@ $translations = $translations ?? [];
             <div class="lang-panel" data-lang-panel="<?= e($lang->code) ?>" hidden>
                 <?php
                 $active = \Velk\Models\Option::hasTranslationIn($key, $lang->code);
-                $hasCommonFields = \Velk\FieldRenderer::commonFields($fieldDefs) !== [];
-                $translationNote = '';
                 include __DIR__ . '/../layout/_translation_switch.php';
                 ?>
 

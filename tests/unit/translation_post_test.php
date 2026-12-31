@@ -195,17 +195,12 @@ test('painel: o topo da aba diz o que o site usa, e os campos só aparecem com a
             check(str_contains($html, '<input type="hidden" name="active_translations[en]" value="0">'), "{$kind}: sem marcar, vai 0 no envio");
             check(preg_match('#<input type="checkbox" name="active_translations\[en\]" value="1"([^>]*)>\s*<span>Tradução ativa</span>#', $html, $m) === 1, "{$kind}: caixa");
             check_same($active, str_contains($m[1], ' checked'), $kind);
-            // A caixa é um controle, e a mensagem vem depois, no bloco dela.
-            check(preg_match('#<div class="lang-panel__note">(.*?)</div>#s', $html, $note) === 1 && !str_contains($note[1], '<input'), "{$kind}: a caixa fica fora da mensagem");
+            // A mensagem vem depois da caixa, em outro bloco.
             check(strpos($html, 'data-translation-switch') < strpos($html, 'lang-panel__note'), "{$kind}: a caixa vem antes da mensagem");
-            foreach ([
-                'O site em English usa só o que está nesta aba.' => $active,
-                'Os campos iguais em todos os idiomas ficam na aba Português.' => $active,
-                'O site em English usa o conteúdo em Português.' => !$active,
-            ] as $line => $visible) {
-                check(preg_match('#<(?:p|div)[^>]*?( hidden)?>\s*' . preg_quote($line, '#') . '#', $html, $m) === 1, "{$kind}: {$line}");
-                check_same($visible, ($m[1] ?? '') === '', "{$kind}: {$line}");
-            }
+            // Só com a tradução desligada há mensagem: ligada, a aba fala por si.
+            check(preg_match('#<div class="lang-panel__note" data-translation-off( hidden)?>\s*O site em English usa o conteúdo em Português\.\s*</div>#', $html, $m) === 1, "{$kind}: mensagem");
+            check_same(!$active, ($m[1] ?? '') === '', "{$kind}: mensagem só com a tradução desligada");
+            check(!str_contains($html, '<p data-translation-on'), "{$kind}: nenhum aviso com a tradução ativa");
             check(preg_match('#<div data-translation-on( hidden)?>(?:(?!data-translation-on).)*?\[en\]\[frase\]#s', $html, $m) === 1, "{$kind}: campos");
             check_same($active, ($m[1] ?? '') === '', "{$kind}: campos à vista");
             check(!str_contains($html, 'fields_translations[en][fone]'), "{$kind}: campo comum");

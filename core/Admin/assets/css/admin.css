@@ -817,11 +817,10 @@ textarea.input { height: auto; }
 
 .boolean-field:has(input:checked) input { accent-color: var(--bg); }
 
-/* O topo da aba de um idioma: a caixa "Tradução ativa" e, separada, a mensagem
-   com o que o site usa. Os parágrafos escondidos não contam no espaço. */
-.lang-panel__switch { margin-bottom: 12px; }
-.lang-panel__note { display: grid; gap: 6px; }
-.lang-panel__note p { margin: 0; }
+/* O topo da aba de um idioma: a caixa "Tradução ativa" e, só com ela
+   desmarcada, a mensagem de que o site usa o idioma padrão. */
+.lang-panel__switch { margin-bottom: 24px; }
+.lang-panel__switch:has(+ .lang-panel__note:not([hidden])) { margin-bottom: 12px; }
 
 /* =============================================================================
    FORMS

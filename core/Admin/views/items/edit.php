@@ -179,8 +179,6 @@ $needsTemplateFirst = ($templateMode === 'list' && $fieldsMode === 'per_template
             <div class="lang-panel" data-lang-panel="<?= e($lang->code) ?>" hidden>
                 <?php
                 $active = $item?->hasTranslationIn($lang->code) ?? false;
-                $hasCommonFields = \Velk\FieldRenderer::commonFields([...$fieldDefs, ...$seoFields]) !== [];
-                $translationNote = '';
                 include __DIR__ . '/../layout/_translation_switch.php';
                 ?>
 
