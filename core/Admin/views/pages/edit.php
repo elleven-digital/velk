@@ -169,7 +169,7 @@ $defaultTitleDisplay = $isCustom ? ($values['title'] ?? '') : (string) ($pageCon
                             <div class="field__control">
                                 <input class="input" type="text" name="title_translations[<?= e($lang->code) ?>]" id="title_<?= e($lang->code) ?>" value="<?= e($titleTrans[$lang->code] ?? '') ?>" data-required>
                             </div>
-                            <p class="field__help"><?= __('items.default_value', ['value' => $defaultTitleDisplay]) ?></p>
+                            <p class="field__help"><?= __('items.default_value', ['value' => $defaultTitleDisplay] + $names) ?></p>
                         </div>
                         <div class="field">
                             <label class="field__label" for="slug_<?= e($lang->code) ?>"><?= __('pages.field_slug') ?></label>

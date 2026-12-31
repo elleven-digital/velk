@@ -7,6 +7,8 @@
  * O initTranslationSwitch do admin.js alterna, na mesma aba, os elementos
  * `data-translation-on` (estes avisos e os campos) e `data-translation-off`.
  *
+ * Deixa `$names`, o nome dos dois idiomas, para o resto da aba.
+ *
  * @var \Velk\Models\Language $lang
  * @var bool $active
  * @var bool $hasCommonFields há campos iguais em todos os idiomas

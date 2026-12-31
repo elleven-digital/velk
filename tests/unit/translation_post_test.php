@@ -208,6 +208,9 @@ test('painel: o topo da aba diz o que o site usa, e os campos só aparecem com a
             check(!str_contains($html, 'fields_translations[en][fone]'), "{$kind}: campo comum");
             if ($title !== null) {
                 check(preg_match("#name=\"{$title}_translations\\[en\\]\"[^>]* data-required[ >]#", $html) === 1, "{$kind}: título obrigatório com a tradução ativa");
+                // Não é um valor que entra se ficar em branco: é o que traduzir.
+                $original = $kind === 'página do site.json' ? 'Sobre' : 'Olá';
+                check(str_contains($html, "<p class=\"field__help\">Em Português: {$original}</p>"), "{$kind}: o título no idioma padrão, para traduzir");
             }
         }
     }

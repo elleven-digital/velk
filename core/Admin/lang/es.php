@@ -189,7 +189,7 @@ return [
     'items.seo_meta_description_help'  => 'Resumen corto (hasta ~160 caracteres) usado en búsquedas y en las vistas previas al compartir.',
     'items.seo_og_image_label'         => 'Imagen para compartir',
     'items.seo_og_image_help'          => 'Se muestra cuando el enlace se comparte en redes sociales y WhatsApp. Recomendado: 1200×630.',
-    'items.default_value'            => 'Predeterminado: {value}',
+    'items.default_value'            => 'En {default}: {value}',
     'items.url_label'                => 'URL:',
     'items.save_draft'               => 'Guardar borrador',
     'items.updated_at'               => 'Actualizado {date}',

@@ -189,7 +189,7 @@ return [
     'items.seo_meta_description_help'  => 'Short summary (up to ~160 characters) used in search results and share previews.',
     'items.seo_og_image_label'         => 'Share image',
     'items.seo_og_image_help'          => 'Shown when the link is shared on social networks and WhatsApp. Recommended: 1200×630.',
-    'items.default_value'            => 'Default: {value}',
+    'items.default_value'            => 'In {default}: {value}',
     'items.url_label'                => 'URL:',
     'items.save_draft'               => 'Save draft',
     'items.updated_at'               => 'Updated {date}',

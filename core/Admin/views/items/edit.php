@@ -191,7 +191,7 @@ $needsTemplateFirst = ($templateMode === 'list' && $fieldsMode === 'per_template
                             <div class="field__control">
                                 <input class="input" type="text" name="title_translations[<?= e($lang->code) ?>]" id="title_<?= e($lang->code) ?>" value="<?= e($titleTrans[$lang->code] ?? '') ?>" data-required>
                             </div>
-                            <p class="field__help"><?= __('items.default_value', ['value' => $title]) ?></p>
+                            <p class="field__help"><?= __('items.default_value', ['value' => $title] + $names) ?></p>
                         </div>
                         <div class="form-row">
                             <div class="field">
