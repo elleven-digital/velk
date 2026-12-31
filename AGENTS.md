@@ -248,7 +248,7 @@ but often sit next to it in `<head>`.)
 | `gallery` | Ordered list of media references with drag-and-drop reorder. Stored as **array of integer IDs**. |
 | `file` | Reference to ANY media library entry (mirrors `image`, without the image-only restriction — video, audio, documents, archives). Stored as **integer media ID**. Optional `accept` (array of category strings: `image`, `video`, `audio`, `document`, `archive`) limits which categories the picker shows. Resolve with `file_url($id)` or `media($id)` for metadata (name, mime, size). |
 | `select` | Dropdown — define `options` as `{value: label}` |
-| `boolean` | Checkbox (true/false). `inline_label` is the text beside the box (default: "Yes"). In a language tab it follows the default language's answer until someone changes it there |
+| `boolean` | Checkbox (true/false). `inline_label` is the text beside the box (default: "Yes") |
 | `number` | Numeric input, decimals included. Stored as a JSON number (`19.9`), or `null` when empty |
 | `email`, `url`, `date` | HTML5 input variants |
 | `repeater` | Repeating group of subfields. Define `fields` array on the field. Optional `title_field` names a subfield to label each collapsed row instead of `ITEM 01` — see below. |
@@ -257,6 +257,7 @@ but often sit next to it in `<head>`.)
 | `item` | Reference to another item, picked via an inline searchable combobox. Define `item_type` on the field (the target type slug from `item_types`); the menu offers only **published** items of that type. Stored as the target item's **integer id** (or `null` when empty), exactly like `image`. Resolve in the theme with `item(field('produto_destaque'))`, which returns an `Item` (or `null` if missing/deleted). |
 | `form` | A form **created in the panel** from a `form_templates` entry, picked via the same searchable combobox. Optional `form_template` limits the menu to forms of that template. Stored as the form's **string id** (or `null`). Forms declared in `site.json → forms` are not offered — the theme renders those by hand. Render in the theme with `form_render(field('formulario'))`. See [Form templates](#form-templates-forms-created-in-the-panel). |
 | *(option)* `filterable` | Any `select`, `boolean`, `date`, `number` or `item` field of an **item type** can add `"filterable": true` (default `false`) to appear in the admin item list's **Filtros** panel. Not in repeaters/flexible fields, and not on pages, options or taxonomies. See [Filters on the item list](#filters-on-the-item-list). |
+| *(option)* `translatable` | `"translatable": false` on a field of an **item type, taxonomy, page, page template or option group** makes it the same in every language (a photo, a date, a phone number): it shows only in the default language's tab, and every language reads it from there. On a `repeater` or `flexible` it goes on the whole list. See [Active translation](#active-translation). |
 | `group` | **Organizational only** — a collapsible box around fields in the admin UI. Define `label` + `fields` array. Starts COLLAPSED by default (same policy as repeater/flexible rows); pass `"open": true` to start expanded. Children are stored FLAT, exactly as if declared outside the group — `field('title')` in the theme works the same whether `title` sits inside a group or not, and removing the group wrapper from site.json later changes nothing about saved data. Works inside repeater/flexible rows too. |
 | `tabs` | **Organizational only** — a tab strip over field sets in the admin UI. Define `tabs: [{label, fields}, ...]`. Same flat-storage contract as `group`: all tabs share the surrounding scope (so two tabs can't both declare a field named `title` — `schema:validate` flags it), and the theme reads values by field name as usual. |
 
@@ -270,8 +271,8 @@ the saved subfield values; iterate and switch on `_layout` to render.
 **What `required` does.** In the panel, the save stops while a required
 `text`, `textarea`, `select`, `number`, `email`, `url` or `date` is empty. On
 the other types it only shows the `*`: there, the REST API and the content
-commands are the ones that enforce it. Only the default language is asked, and
-a field hidden by `show_if` never is.
+commands are the ones that enforce it. A language tab is asked only while its
+translation is active, and a field hidden by `show_if` never is.
 
 **`show_if` — conditional fields.** Any field can declare a condition against
 a **sibling** in the same scope:
@@ -301,10 +302,9 @@ expression language.
   `schema:validate` rejects it.
 - **Values of hidden fields are still saved.** Hidden is not deleted, so
   toggling back and forth doesn't lose what was typed.
-- **In a language tab, a field nobody answered follows the default language.**
-  The `tem_cta` checkbox there comes ticked like the default language's and
-  follows it until someone changes it in that language, so the CTA fields show
-  for translation whenever the default language has a CTA.
+- **In a language tab, the condition reads that tab's own answer.** When the
+  field it depends on is the same in every language (`"translatable": false`),
+  it reads the default language's.
 - A malformed condition leaves the field **visible** — disappearing from a
   config typo is worse than one extra field, and `schema:validate` catches the
   typo anyway (unknown target, self-reference, missing or duplicated operator).
@@ -451,9 +451,9 @@ the object, with no `with_context()` at all:
 
 `Item`, `Page` and `Term` all expose `field()`, `url()` and a title accessor
 (`title()`; `name()` on `Term`). **They resolve the active request language**,
-delegating to `fieldIn()`/`titleIn()`, which fall back to the default-language
-value when a translation is missing — so a field nobody translates (a price)
-reads the same either way.
+delegating to `fieldIn()`/`titleIn()`: the translation's value when the record
+has an [active translation](#active-translation) in that language, the default
+language's otherwise.
 
 Pick by situation rather than taste: the ambient form keeps templates terse and
 lets a `partial()` read the record without it being threaded through; the object
@@ -898,7 +898,7 @@ screen; the error goes to the PHP log, and to the page with `APP_DEBUG=true`.
 "Has already run" is the file `storage/cache/installed`, written on the first
 good boot: delete it to see the setup screen again.
 
-**`AUTO_MIGRATE`** (`.env`) — enabled by default; set `AUTO_MIGRATE=false` to disable and manage migrations manually via `bin/velk migrate`.
+**`AUTO_MIGRATE`** (`.env`) — enabled by default; set `AUTO_MIGRATE=false` to disable and manage migrations manually via `bin/velk migrate`. Then run it right after uploading the new files: until it runs, pages can answer with an error 500. The command doesn't load the theme's `functions.php`, so nothing the theme does while loading can stop it.
 
 **What the visitor may see during an upgrade** (in English, Portuguese or
 Spanish, by the browser's language; so do the page above and the setup screen):
@@ -1616,10 +1616,9 @@ work too.
   options page key, rest navigates the JSON. Works with nested fields,
   groups, and repeater rows: `option('contato.social.0.url')`.
 - `options($key)` — full values array for one options page, in the active
-  language: each field falls back to the default language when it has no
-  translation, so `options('contato')['email']` and `option('contato.email')`
-  always agree. The merge is shallow (a translated repeater replaces the
-  default one as a whole), as in `fieldsIn()`.
+  language: the translation's when it is [active](#active-translation), the
+  default language's otherwise. `options('contato')['email']` and
+  `option('contato.email')` always agree.
 
 ### Storage
 
@@ -3769,7 +3768,7 @@ what it wants and PATCH the whole object back:
   "seo": { "meta_title": "...", "og_image": 17 },
   "terms": { "categoria": [3, 8] },
   "translations": {
-    "en": { "title": "Title", "slug": "title", "fields": { "resumo": "...", "meta_title": "..." } }
+    "en": { "active": true, "title": "Title", "slug": "title", "fields": { "resumo": "...", "meta_title": "..." } }
   },
   "url": "https://example.com/blog/titulo",
   "sort_order": 0,
@@ -3779,10 +3778,10 @@ what it wants and PATCH the whole object back:
 ```
 
 - **`fields`** uses the `site.json` names, flat (`group` and `tabs` don't
-  nest). A sellable type's `price` is in `fields` too, and only there: it has
-  no translation, so inside `translations` it is an unknown field (422). A
-  field with no stored value is left out (not `null`). Keys the `site.json` no
-  longer declares aren't shown.
+  nest). A field that is the same in every language (`"translatable": false`,
+  and always a sellable type's `price`) is only here, never in `translations`.
+  A field with no stored value is left out (not `null`). Keys the `site.json`
+  no longer declares aren't shown.
 - **`seo`** holds the built-in SEO fields (`meta_title`, `meta_description`,
   `og_image`), only on types with a page. In `translations` they go inside
   that language's `fields`.
@@ -3812,7 +3811,7 @@ Terms use the same shape with `taxonomy`, `name` (instead of `title`), `slug`
 `template`, `parent_id` (only on hierarchical taxonomies; `null` otherwise —
 a taxonomy that stopped being hierarchical shows `null`, and the next save
 clears the stored parent, in the panel too),
-`fields`, `translations` (`{lang: {name, slug, fields}}`), `url` and the
+`fields`, `translations` (`{lang: {active, name, slug, fields}}`), `url` and the
 read-only `id`, `taxonomy`, `url`, `sort_order`. No `seo`, no `status`.
 
 Pages have `key`, `title`, `custom`, `template`, `slug`, `parent` (a page
@@ -3860,7 +3859,8 @@ key), `fields`, `seo`, `translations`, `url`, `updated_at`. Read-only:
   browser): on POST every required field visible under its `show_if` must come
   and not be empty; on PATCH a required field that is sent can't be emptied.
   Repeater and flexible rows always come whole, so each row's required
-  subfields must be there. Translated fields are never required.
+  subfields must be there. In `translations` only an active one is asked: see
+  below.
 - Errors point at the path: `fields.itens.1.titulo`, `fields.blocos.0._layout`.
 
 ### PATCH and translations
@@ -3893,18 +3893,27 @@ key), `fields`, `seo`, `translations`, `url`, `updated_at`. Read-only:
   the default language (translations go through the same, without a warning).
   A `site.json` where only some templates declare `fields` (a
   `schema:validate` error) is a 422 on `template` too.
-- **`translations` merges field by field** (the panel recomputes the whole
+- **`translations` merges field by field** (the panel sends the whole
   language): only the languages sent are touched and, inside one, only
-  `title`/`name`, `slug` and the fields sent. A translation AI can send one
-  field at a time without erasing the others.
+  `active`, `title`/`name`, `slug` and the fields sent. A translation AI can
+  send one field at a time without erasing the others.
   - A language must be enabled and not the default one; with i18n off,
     `translations` must be absent or `{}`.
-  - `null` (or `""`) in `title`, `slug` or a field removes that translation
-    (it falls back to the default language); `"en": null` removes the whole
-    language. An empty translated value isn't stored (the default language
-    shows through), nor is a translated `boolean` equal to the default one.
+  - **`active`** (`true`/`false`) says whether the site uses the translation:
+    see [Active translation](#active-translation). A new language is active
+    unless it comes with `"active": false`, which stores a draft: nothing is
+    required and the site keeps showing the default language.
+  - An active translation needs a `title` (`name` in terms) and the `required`
+    fields: all of them when it becomes active, only what was sent after that.
+    What is left blank is blank on the page, so a translation sent field by
+    field is better kept as a draft until it is complete, then published with
+    `"active": true`.
+  - `null` (or `""`) blanks a field; in `slug` it means the default language's
+    address. `"en": null` removes the whole language.
+  - A field that is the same in every language is a 422 here: send it in
+    `fields`.
   - In GET, `translations` lists only enabled languages with something
-    translated.
+    stored, active or not.
 - **Media:** a record has `id`, `url`, `thumb_url`, `filename`,
   `original_name`, `mime`, `width`, `height`, `size`, `human_size`,
   `is_image`, `category`, `created_at` (all read-only), `alt` and
@@ -3916,8 +3925,9 @@ key), `fields`, `seo`, `translations`, `url`, `updated_at`. Read-only:
   only enabled non-default languages; translations of hidden languages stay
   in the database untouched.
 - **Options:** `{"group", "label", "fields", "translations"}`; each language
-  in `translations` has only `fields` (`{"en": {"fields": {...}}}`). A group
-  with `"translatable": false` accepts only `{}` there.
+  in `translations` has only `active` and `fields`
+  (`{"en": {"active": true, "fields": {...}}}`). A group with
+  `"translatable": false` accepts only `{}` there.
 
 ### Richtext is cleaned; nothing else is
 
@@ -3981,11 +3991,22 @@ curl -X PATCH https://example.com/api/v1/items/post/42 \
   -H "Content-Type: application/json" \
   -d '{"fields": {"capa": 17}}'
 
-# Translate one field, leaving the rest of the English version alone
+# Change one field of the English translation, leaving the rest of it alone
 curl -X PATCH https://example.com/api/v1/items/post/42 \
   -H "Authorization: Bearer velk_xxxxxxxxxxxx" \
   -H "Content-Type: application/json" \
   -d '{"translations": {"en": {"fields": {"resumo": "In one line."}}}}'
+
+# Store a translation as a draft (the site keeps showing the default language),
+# and publish it when it is complete
+curl -X PATCH https://example.com/api/v1/items/post/42 \
+  -H "Authorization: Bearer velk_xxxxxxxxxxxx" \
+  -H "Content-Type: application/json" \
+  -d '{"translations": {"es": {"active": false, "title": "Título"}}}'
+curl -X PATCH https://example.com/api/v1/items/post/42 \
+  -H "Authorization: Bearer velk_xxxxxxxxxxxx" \
+  -H "Content-Type: application/json" \
+  -d '{"translations": {"es": {"active": true, "fields": {"resumo": "En una línea."}}}}'
 
 # Read the submissions newer than the last one seen
 curl "https://example.com/api/v1/forms/contato/submissions?since=120&per_page=100" \
@@ -4177,12 +4198,13 @@ They are independent: a site that sells in dollars and charges subscriptions
 in dollars sets both.
 
 **An item's price is the same in every language.** The checkout has no language
-in its address and charges the default language's price, so the field shows only
-in the default language's tab, and `item_price()` and `field('price')` return
-that one everywhere. Up to v3.11.0 the language tabs accepted another price and
-the page showed it; one still stored in a translation is ignored, and goes away
-on the item's next save. A field called `price` on a type that isn't `sellable`
-is a field like any other, translations included.
+in its address and charges the default language's price, so the engine declares
+the field with `"translatable": false`: it shows only in the default language's
+tab, and `item_price()` and `field('price')` return that one everywhere. Up to
+v3.11.0 the language tabs accepted another price and the page showed it; one
+still stored in a translation is ignored, and goes away on the item's next save.
+A field called `price` on a type that isn't `sellable` is a field like any
+other.
 
 A price is typed as people write it (`49,90`, `49.90`, `1.500`, `1,500`) and
 goes to Stripe in the currency's smallest unit: cents for most, the number
@@ -4381,8 +4403,9 @@ Two layers of translation behind those URLs:
 ### One URL per language
 
 In a non-default language, a page, item or term answers at its
-**translated slug** — or, when it has no translated slug in that
-language (missing or blank), at its **default-language slug**:
+**translated slug** — or, when it has no translated slug in that language
+(missing, blank, or in a translation that isn't
+[active](#active-translation)), at its **default-language slug**:
 
 ```
 no English slug:   /sobre (pt)  and  /en/sobre (en)
@@ -4464,7 +4487,7 @@ shape is `column + column_translations` everywhere: defaults in the
 existing columns (zero-impact on existing code), translations in
 parallel JSON columns.
 
-### Schema additions (migration 2026_05_11_000006)
+### Schema additions
 
 ```
 items:    title_translations, slug_translations, fields_translations
@@ -4472,18 +4495,64 @@ pages:    title_translations, fields_translations
           (slug_translations already added in Phase 2)
 terms:    name_translations, slug_translations, fields_translations
 settings: value_translations  (for option groups)
+all four: active_translations  (v3.12.0+)
 ```
+
+### Active translation
+
+Each record has one switch per language, at the top of that language's tab in
+the panel: **is this translation active?**
+
+- **Active:** in that language the site uses the whole translation, blank
+  fields included. An English tab with no photo is a page with no photo in
+  English.
+- **Not active:** the site uses the title, the slug and the fields of the
+  default language. What was typed in the tab stays stored, as a draft.
+
+Two things still come from the default language in an active translation: a
+blank **slug** (the address is the same one) and a blank **title** (the panel and
+the API ask for it, but a script may have left it out).
+
+**Fields that are the same in every language** — a photo, a date, a phone
+number — are declared in the theme, so nobody fills them in twice and no copy
+goes stale:
+
+```json
+{ "name": "telefone", "type": "text", "label": "Phone", "translatable": false }
+```
+
+They show only in the default language's tab, and every language reads them
+from there, whatever a translation still has stored. It works on fields of item
+types, taxonomies, pages, page templates and option groups, inside a `group` or
+`tabs` too. A `repeater` or `flexible` is marked as a whole: `schema:validate`
+refuses the mark inside a row, and on the `group` or `tabs` itself. Adding or
+removing the mark needs no migration.
+
+A field added to the theme later is blank in the translations already active,
+as it is in the default language.
+
+`active_translations` holds the switch: `{"en": true, "es": false}`. A language
+missing from it is active when anything is stored for it, so a script that
+writes only `title_translations` still shows up on the site.
+
+**Up to v3.11.0 the fallback was field by field:** a blank field showed the
+default language's value. The migration `2026_12_30_000001` converts what was
+already translated so that no page changes: each translation becomes active and
+its blank fields receive the value the page was showing. A record nobody
+translated, with nothing but checkbox and dropdown answers in the tab (the panel
+used to store those by itself), stays not active, with the answers kept.
 
 ### Model API
 
-Each translatable model exposes lookup helpers with default fallback:
+Each translatable model exposes lookup helpers that follow the rule above:
 
 ```php
-$item->titleIn('en');       // translated title or fallback to $item->title
-$item->slugIn('en');         // translated slug or fallback to $item->slug
-$item->hasSlugIn('en');      // bool — true when the item has its own English slug
-$item->fieldIn('content', 'en');  // single field with fallback
-$item->fieldsIn('en');       // entire fields array merged with default
+$item->hasTranslationIn('en');    // bool — the translation is active (always true in the default language)
+$item->titleIn('en');             // its title, or $item->title
+$item->slugIn('en');              // its slug, or $item->slug
+$item->hasSlugIn('en');           // bool — it has a slug of its own
+$item->fieldIn('content', 'en');  // one field
+$item->fieldsIn('en');            // all of them
 
 // Terms: same but with nameIn instead of titleIn
 $term->nameIn('en');
@@ -4492,13 +4561,14 @@ $term->fieldIn('description', 'en');
 
 // Pages: titleIn + fieldIn + fieldsIn (slugTranslationFor for slug)
 $page->titleIn('en');
+
+// Option groups
+\Velk\Models\Option::hasTranslationIn('contato', 'en');
 ```
 
-"No translation" is a missing key, `null`, `''`, or — for a richtext — the
-HTML of an editor with nothing written (`<p></p>`: the admin's editor never
-sends an empty string). A richtext with only an image, a table, a rule
-(`<hr>`) or a theme block is a translation. The admin applies the same rule
-when saving, so a blank translation tab stores nothing.
+To list only what exists in a language, ask `hasTranslationIn()`. The
+`titleTranslations`, `slugTranslations` and `fieldsTranslations` arrays hold the
+drafts too.
 
 Theme code typically calls the i18n-aware helpers in helpers.php
 (`field()`, `the_title()`) which auto-resolve to the active
@@ -4523,19 +4593,26 @@ translated, only the translated slug does.
 
 Items editor (`/admin/items/{type}/{id}`) has language tabs at the
 top of the form. Default tab uses the existing inputs (title, slug,
-fields[…]). Each additional language tab renders the same fields
-with the input names prefixed for translation storage:
+fields[…]). Each additional language tab opens with the **Translation
+active** checkbox and, while it is ticked, renders the same fields with
+the input names prefixed for translation storage:
 
 ```
 title              → items.title (default)
+active_translations[en]  → items.active_translations.en
 title_translations[en]   → items.title_translations.en
 slug_translations[en]    → items.slug_translations.en
 fields_translations[en][content] → items.fields_translations.en.content
 ```
 
-A green dot on a language tab indicates the item has content in
-that language. Empty translation inputs are silently dropped so
-the fallback chain stays clean.
+- Ticked for the first time, the tab starts **blank**. The title and the
+  visible `required` fields are asked only while it is ticked.
+- Unticking hides the fields; saving keeps what was typed. A tab never
+  ticked and left blank stores nothing.
+- Each field has the same control and label as in the default tab. A
+  dropdown nobody answered starts at its `placeholder` ("— choose —").
+- Fields with `"translatable": false` aren't in the tab, and a line says
+  where they are.
 
 Pages and Terms get the same treatment in a follow-up (UI only —
 the schema, model API, and routing already work for them).
@@ -4581,12 +4658,11 @@ queries doesn't grow with the number of items.
 
 **i18n-aware `option()` and `options()` helpers** — `option()` reads
 from `Option::getPathIn($path, $lang)` when on a non-default language,
-with field-level fallback to the default; `options()` reads the whole
-group from `Option::getGroupIn($key, $lang)` by the same rule (since
-v3.9.1 — before it always returned the default language). Theme code
-calling `option('footer.tagline')` or `options('footer')` automatically
-gets the translation when the active language has one, without any code
-change.
+and `options()` the whole group from `Option::getGroupIn($key, $lang)`
+(since v3.9.1 — before it always returned the default language), both by
+the [active translation](#active-translation) rule. Theme code calling
+`option('footer.tagline')` or `options('footer')` automatically gets the
+translation when it is active, without any code change.
 
 ### Pattern summary
 
@@ -4598,12 +4674,14 @@ form structure is:
    columns.
 2. Each additional-language tab: same fields rendered with prefixed
    input names (`title_translations[en]`, `slug_translations[en]`,
-   `fields_translations[en][X]`). Default-language value shown as
-   placeholder/hint so the translator has context.
+   `fields_translations[en][X]`), under the `active_translations[en]`
+   checkbox. The default title shows under the translated one, so the
+   translator has context.
 3. JS swaps panel visibility on tab click; single form submit covers
    all languages at once.
-4. Empty translation inputs are dropped on save, keeping the JSON
-   tidy and the fallback chain predictable.
+4. The tab is saved whole. A language posted without its
+   `active_translations` value (a screen opened before the upgrade) is
+   left as it was.
 
 ### What Phase 3 (a+b) does NOT do yet
 

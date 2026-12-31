@@ -5,19 +5,34 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## v3.12.0 - 2026-12-30
 
-> **One database migration** (new table `api_tokens`; applied on the first web
-> request, or by `./bin/velk migrate`). The REST API is **off by default**: a
+> **Two database migrations** (the `api_tokens` table and the conversion of the
+> translations; applied on the first web request, or by `./bin/velk migrate`).
+> **A translation is now switched on per language, not field by field:** the
+> upgrade converts what is already translated so that the pages stay the same
+> (one exception, in **Upgrade notes**). The REST API is **off by default**: a
 > site that doesn't turn it on gets no new routes and no new menu. **Images no
 > longer use a database connection**, which the upgrade alone fixes on sites
 > already running. The release also carries a **full review of the engine**:
 > saves in the panel that could change or erase content, sign-in hardening,
 > and a fraction of the database queries per page. Read **Changed** (a few
 > validations are stricter, and `theme/functions.php` no longer runs for
-> `/uploads/...`) and **Upgrade notes** (the live `.htaccess`, sites with
-> GIFs or phone photos, sites that charge through Stripe).
+> `/uploads/...`) and **Upgrade notes** (sites in more than one language, the
+> live `.htaccess`, sites with GIFs or phone photos, sites that charge through
+> Stripe).
 
 ### Added
 
+- **Active translation, one switch per language.** In items, pages, terms and
+  options, each language tab opens with a **Translation active** checkbox.
+  Ticked, the site uses the whole tab in that language, blank fields included.
+  Unticked, it uses the default language, and what was typed stays stored.
+  Ticked for the first time, the tab starts blank.
+- **Fields that are the same in every language:** `"translatable": false` on a
+  field of an item type, taxonomy, page, page template or option group (a
+  photo, a date, a phone number). It shows only in the default language's tab,
+  and every language reads it from there.
+- **`hasTranslationIn($language)`** on items, pages, terms and option groups,
+  for a theme that lists only what exists in a language.
 - **REST API at `/api/v1`, off by default.** Turn it on with
   `"api": {"enabled": true}` in `site.json`. Server-to-server JSON for
   reading and editing items, pages (including creating and deleting custom
@@ -38,9 +53,9 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
     hosts. 30 failed tokens in 10 minutes lock the client IP for a while (429).
   - The record format is the same for reading and writing, so GET → PATCH of
     the whole object back is safe. PATCH is partial; `translations` merge
-    field by field (`"en": null` removes a language); `required` fields are
-    enforced on the server; every field type is validated, with errors per
-    field path (`fields.itens.1.titulo`).
+    field by field (`"active": false` stores a draft, `"en": null` removes the
+    language); `required` fields are enforced on the server; every field type
+    is validated, with errors per field path (`fields.itens.1.titulo`).
     Writing `fields` or `seo` erases stored keys no field declares any more,
     as the panel does; switching `template` keeps a field with the same name
     and shape in both templates. A record whose per-template template left
@@ -65,6 +80,13 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Changed
 
+- **A field left blank in an active translation is blank on the page.** Up to
+  v3.11.0 it showed the default language's value, and there was no way to have
+  a photo or a text in one language only. The title and the visible `required`
+  fields are now asked in the tab of an active translation. A field a theme
+  gains later is blank there until someone fills it in.
+- **In a language tab, `show_if` reads that tab's own answer,** or the default
+  language's when the field it depends on is the same in every language.
 - **`theme/functions.php` no longer runs for `/uploads/...`.** The engine
   answers those before the database, the session and the theme. A theme that
   used it to guard or change those files needs another way.
@@ -73,6 +95,9 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   `storage/uploads/`; the rest of `storage/` stays blocked. SVG goes out with
   `Content-Security-Policy: sandbox`, or through the engine when the server
   has no `mod_headers`. GIF, video and PDF joined the 30-day cache.
+- **`bin/velk migrate` and `migrate:status` no longer run the theme's
+  `functions.php`.** A theme that asked for a page's address while loading
+  could stop the very migration it was waiting for.
 - **A term from another taxonomy on an item is now a validation error** in
   the panel too. Before, a tampered post could write it silently.
 - **With the API on, the panel refuses the slug `api` for a top-level custom
@@ -170,18 +195,16 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   stored in them. Groups now work at any level, and `schema:validate` points
   out one that doesn't exist or includes itself.
 - **Opening and saving a translation could write answers nobody gave:** "no"
-  in every checkbox and the first option of every dropdown. A checkbox now
-  shows the default language's answer and follows it until someone changes it
-  in that language, with a note under it saying which of the two it is. A
-  dropdown starts at "Same as the default language".
+  in every checkbox and the first option of every dropdown. A tab nobody
+  activated and left blank stores nothing, and a dropdown without an answer
+  starts at "— choose —".
 - **A stored option that left `site.json` no longer turns into the first of
   the list** on the next save; it stays visible and selected.
 - **The `link` field accepts the site's own addresses** (`/contact`, `#prices`).
   A page with one of them couldn't be saved. `exemplo.com` without `https://`
   and `javascript:` are refused, with a message.
-- **`show_if` works in a flexible block just added,** each block follows its
-  own field, and in a language tab a blank answer follows the default
-  language's. The fields stay right after the browser's Back button, and a
+- **`show_if` works in a flexible block just added,** and each block follows
+  its own field. The fields stay right after the browser's Back button, and a
   conditional required field no longer blocks the save while hidden.
 - **An invalid field in the tab of another language blocked the save without a
   word.** The tab now opens and the field gets the focus.
@@ -275,7 +298,31 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Upgrade notes
 
-- **Run `./bin/velk migrate`** (or open any page) for the `api_tokens` table.
+- **Run `./bin/velk migrate`** (or open any page) for the two migrations. With
+  `AUTO_MIGRATE=false`, run it right after uploading the files: until then,
+  almost every page answers with an error 500.
+- **Sites in more than one language: mark in the theme the fields that are the
+  same in every language** with `"translatable": false`, before or after the
+  upgrade. So that no page changes, the conversion fills each translation's
+  blank fields with the default language's value, and a copy doesn't follow
+  later changes: the phone number changed in Portuguese would stay the old one
+  in English.
+- **Records nobody translated, with only checkbox or dropdown answers in the
+  tab, come out not active.** The panel used to store those answers by itself.
+  If someone did change a checkbox only in that language, on purpose, the site
+  goes back to the default language's answer there: activate the translation
+  and fill it in. This lists the items (the same column is in `pages`, `terms`
+  and `settings`):
+
+  ```sql
+  SELECT id, type, title, active_translations FROM items
+  WHERE active_translations LIKE '%false%';
+  ```
+- **A theme that looks at `titleTranslations[$lang]`** to know if something is
+  translated should call `hasTranslationIn($lang)`: those arrays also hold
+  what isn't active. A record that had some field translated but no title comes
+  out active, with the default language's title, and starts to count as
+  translated in such a theme: deactivate the translation to keep it out.
 - **Fill in `APP_URL`** in the `.env` of every public site that doesn't have
   it.
 - **Copy the new block list to the live `.htaccess`** (the upgrade never
