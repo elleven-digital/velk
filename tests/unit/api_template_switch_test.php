@@ -61,7 +61,7 @@ function ats_body(string $nameKey): array
             'texto' => 'fica', 'corpo' => '<script>x</script>', 'banner' => 'sai', 'dentro' => 'd',
             'lista' => [['t' => 'l']], 'linhas' => [['t' => '<script>y</script>']],
         ],
-        'translations' => ['en' => ['fields' => ['texto' => 'stays', 'corpo' => '<script>z</script>', 'banner' => 'goes']]],
+        'translations' => ['en' => [$nameKey => 'One', 'fields' => ['texto' => 'stays', 'corpo' => '<script>z</script>', 'banner' => 'goes']]],
     ];
 }
 

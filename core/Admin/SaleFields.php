@@ -25,6 +25,7 @@ final class SaleFields
                 'type' => 'text',
                 'label' => __('items.sale_price_label'),
                 'help' => __('items.sale_price_help', ['currency' => $currency]),
+                'translatable' => false,
             ],
         ];
     }

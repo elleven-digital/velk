@@ -47,7 +47,7 @@ if (!function_exists('sid_boot')) {
         $pdo = new PDO('sqlite::memory:');
         $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
         $pdo->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
-        $pdo->exec('CREATE TABLE settings (setting_key TEXT PRIMARY KEY, value TEXT, value_translations TEXT NULL)');
+        $pdo->exec('CREATE TABLE settings (setting_key TEXT PRIMARY KEY, value TEXT, value_translations TEXT NULL, active_translations TEXT NULL)');
         $pdo->exec("CREATE TABLE members (id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT, name TEXT, type TEXT,
             fields TEXT, two_factor_enabled INTEGER, email_verified_at TEXT, last_login_at TEXT, stripe_customer_id TEXT,
             created_at TEXT DEFAULT '2026-01-01 00:00:00', updated_at TEXT)");

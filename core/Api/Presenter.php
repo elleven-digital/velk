@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Velk\Api;
 
+use Velk\ActiveTranslation;
 use Velk\App;
 use Velk\Config;
 use Velk\FieldRenderer;
@@ -81,13 +82,7 @@ final class Presenter
             $values = $row?->fields ?? [];
             $out['fields'] = self::object(self::stored($values, $content));
             $out['seo'] = self::object(self::stored($values, $seo));
-            $out['translations'] = self::translations(
-                $c,
-                $row?->titleTranslations ?? [],
-                $row?->slugTranslations ?? [],
-                $row?->fieldsTranslations ?? [],
-                array_merge($content, $seo)
-            );
+            $out['translations'] = self::translations($c, ApiTranslations::stored($row), array_merge($content, $seo));
         }
         $out['url'] = absolute_path_url(Page::fullPath($key, $c));
         $out['updated_at'] = $row?->updatedAt;
@@ -137,13 +132,7 @@ final class Presenter
         unset($ids);
         $out['terms'] = self::object($terms);
 
-        $out['translations'] = self::translations(
-            $c,
-            $i->titleTranslations,
-            $i->slugTranslations,
-            $i->fieldsTranslations,
-            ItemService::fieldDefs($i->type, $i->template, translated: true)
-        );
+        $out['translations'] = self::translations($c, ApiTranslations::stored($i), ItemService::fieldDefs($i->type, $i->template));
         // url() já traz o caminho base e o prefixo do idioma: falta só a
         // origem (absolute_path_url() somaria o caminho base de novo).
         $out['url'] = $hasPage ? app_origin() . $i->url() : null;
@@ -176,7 +165,7 @@ final class Presenter
             // Um pai que sobrou de quando a taxonomia era hierárquica não sai.
             'parent_id' => $c->isTaxonomyHierarchical($t->taxonomy) ? $t->parentId : null,
             'fields' => self::object(self::stored($t->fields, $defs)),
-            'translations' => self::translations($c, $t->nameTranslations, $t->slugTranslations, $t->fieldsTranslations, $defs, 'name'),
+            'translations' => self::translations($c, ApiTranslations::stored($t), $defs, 'name'),
             // Term::url() já traz o caminho base e o prefixo do idioma.
             'url' => $hasPage ? app_origin() . $t->url() : null,
             'sort_order' => $t->sortOrder,
@@ -185,8 +174,8 @@ final class Presenter
 
     /**
      * Um grupo de opções do site.json: `{group, label, fields, translations}`.
-     * `translations` é `{idioma: {fields}}` (grupo `translatable: false` ou
-     * site sem i18n sai `{}`).
+     * `translations` é `{idioma: {active, fields}}` (grupo `translatable: false`
+     * ou site sem i18n sai `{}`).
      *
      * @return array<string,mixed>
      */
@@ -196,23 +185,17 @@ final class Presenter
         $defs = $c->resolveFields((array) ($def['fields'] ?? []));
         $label = (string) ($def['label'] ?? '');
 
-        $translations = [];
-        if ($c->isI18nEnabled() && ($def['translatable'] ?? true) !== false) {
-            $default = $c->defaultLanguage();
-            $saved = Option::getTranslations($group);
-            foreach (self::languageCodes() as $code) {
-                $pack = self::stored(is_array($saved[$code] ?? null) ? $saved[$code] : [], $defs);
-                if ($code !== $default && $pack !== []) {
-                    $translations[$code] = ['fields' => self::object($pack)];
-                }
-            }
+        $translations = new \stdClass();
+        if (($def['translatable'] ?? true) !== false) {
+            $stored = ['title' => [], 'slug' => [], 'fields' => Option::getTranslations($group), 'active' => Option::getActiveTranslations($group)];
+            $translations = self::translations($c, $stored, $defs, null);
         }
 
         return [
             'group' => $group,
             'label' => $label !== '' ? $label : $group,
             'fields' => self::object(self::stored(Option::getGroup($group), $defs)),
-            'translations' => self::object($translations),
+            'translations' => $translations,
         ];
     }
 
@@ -240,35 +223,32 @@ final class Presenter
     }
 
     /**
-     * `{idioma: {title, slug, fields}}` com os idiomas ativos que têm alguma
-     * tradução. Idioma desligado fica de fora: mandado de volta, daria 422.
-     * O `fields` de um idioma traz também os de SEO traduzidos (o
-     * ApiTranslations recebe todas as defs do registro).
+     * `{idioma: {active, title, slug, fields}}` com os idiomas do site que têm
+     * alguma tradução guardada, ativa ou não. Idioma desligado fica de fora:
+     * mandado de volta, daria 422. O `fields` de um idioma traz também os de
+     * SEO traduzidos, e não traz os iguais em todos os idiomas.
      *
-     * @param array<string,mixed>         $titles
-     * @param array<string,mixed>         $slugs
-     * @param array<string,mixed>         $fields idioma => pacote de campos
-     * @param list<array<string,mixed>>   $defs   todos os campos do registro
-     * @param string                      $titleKey `title`, ou `name` nos termos
+     * @param array<string,array<string,mixed>> $stored   ApiTranslations::stored()
+     * @param list<array<string,mixed>>         $defs     todos os campos do registro
+     * @param ?string                           $titleKey `title`, `name` nos termos, null nas opções
      * @return array<string,mixed>|\stdClass
      */
-    public static function translations(Config $c, array $titles, array $slugs, array $fields, array $defs, string $titleKey = 'title'): array|\stdClass
+    public static function translations(Config $c, array $stored, array $defs, ?string $titleKey = 'title'): array|\stdClass
     {
         $out = [];
-        if ($c->isI18nEnabled()) {
-            $default = $c->defaultLanguage();
-            foreach (self::languageCodes() as $code) {
-                if ($code === $default) {
-                    continue;
-                }
-                $title = self::text($titles[$code] ?? null);
-                $slug = self::text($slugs[$code] ?? null);
-                $pack = self::stored(is_array($fields[$code] ?? null) ? $fields[$code] : [], $defs);
-                if ($title === null && $slug === null && $pack === []) {
-                    continue;
-                }
-                $out[$code] = [$titleKey => $title, 'slug' => $slug, 'fields' => self::object($pack)];
+        $defs = FieldRenderer::translatable($defs);
+        $maps = [$stored['title'], $stored['slug'], $stored['fields']];
+        foreach ($c->isI18nEnabled() ? self::languageCodes() : [] as $code) {
+            $active = ActiveTranslation::isActive($stored['active'], $code, ...$maps);
+            if ($code === $c->defaultLanguage() || (!$active && !isset($stored['active'][$code]))) {
+                continue;
             }
+            $out[$code] = ['active' => $active];
+            if ($titleKey !== null) {
+                $out[$code][$titleKey] = self::text($stored['title'][$code] ?? null);
+                $out[$code]['slug'] = self::text($stored['slug'][$code] ?? null);
+            }
+            $out[$code]['fields'] = self::object(self::stored((array) ($stored['fields'][$code] ?? []), $defs));
         }
         return self::object($out);
     }

@@ -817,6 +817,9 @@ textarea.input { height: auto; }
 
 .boolean-field:has(input:checked) input { accent-color: var(--bg); }
 
+/* Os avisos do topo da aba de um idioma, embaixo da caixa "Tradução ativa". */
+.lang-panel__note p { margin: 8px 0 0; }
+
 /* =============================================================================
    FORMS
    ============================================================================= */

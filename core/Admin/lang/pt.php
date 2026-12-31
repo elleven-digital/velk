@@ -189,7 +189,6 @@ return [
     'items.seo_meta_description_help'  => 'Resumo curto (até ~160 caracteres) usado em buscas e em previews ao compartilhar.',
     'items.seo_og_image_label'         => 'Imagem de compartilhamento',
     'items.seo_og_image_help'          => 'Mostrada quando o link é compartilhado em redes sociais e WhatsApp. Recomendado: 1200×630.',
-    'items.translating_note'         => 'Traduzindo para <strong>{lang}</strong>. Campos em branco usam o valor do idioma default.',
     'items.default_value'            => 'Default: {value}',
     'items.url_label'                => 'URL:',
     'items.save_draft'               => 'Salvar rascunho',
@@ -234,7 +233,6 @@ return [
     'pages.no_custom_fields_template'  => 'O template selecionado não declara campos personalizados.',
     'pages.no_custom_fields_json'      => 'Esta página não possui campos personalizados em <code>site.json</code>.',
     'pages.seo_help'                   => 'Como esta página aparece em buscas, na aba do navegador e em previews compartilhados.',
-    'pages.translating_note'           => 'Traduzindo para <strong>{lang}</strong>.',
     'pages.translating_note_json_hint' => 'Título e URL desta página vêm de <code>site.json</code> no idioma default — aqui você só edita as traduções.',
     'pages.field_slug'                 => 'Slug (URL)',
     'pages.updated_at'                 => 'Última atualização: {date}',
@@ -296,7 +294,7 @@ return [
     'terms.field_name'       => 'Nome',
     'terms.field_parent'     => 'Termo pai',
     'terms.parent_none'      => '— sem pai —',
-    'terms.translating_note' => 'Traduzindo para <strong>{lang}</strong>. Termo pai é compartilhado entre idiomas.',
+    'terms.translating_note' => 'Termo pai é compartilhado entre idiomas.',
 
     'terms.error_taxonomy_not_found' => "Taxonomia '{taxonomy}' não encontrada.",
     'terms.error_term_not_found'     => 'Termo não encontrado.',
@@ -311,6 +309,14 @@ return [
     'terms.error_invalid_parent'     => 'Termo pai inválido — precisa ser um termo da mesma taxonomia.',
     'terms.error_self_parent'        => 'Um termo não pode ser pai de si mesmo.',
     'terms.error_parent_cycle'       => 'O termo pai não pode ser um descendente dele mesmo (criaria um ciclo).',
+
+    // traduções (o topo das abas de idioma)
+    'translation.active'                => 'Tradução ativa',
+    'translation.uses_tab'              => 'O site em {lang} usa só o que está nesta aba.',
+    'translation.uses_default'          => 'O site em {lang} usa o conteúdo em {default}.',
+    'translation.common_fields'         => 'Os campos iguais em todos os idiomas ficam na aba {default}.',
+    'translation.error_title_required' => 'A tradução em {lang} está ativa e precisa de um título.',
+    'translation.error_name_required'  => 'A tradução em {lang} está ativa e precisa de um nome.',
 
     // media
     'media.title'                       => 'Mídia',
@@ -624,7 +630,6 @@ return [
     // options
     'options.subtitle_fallback' => 'Opções do site · <code>options.{key}</code>',
     'options.no_fields'         => 'Esta página de opções não tem campos definidos em <code>site.json</code>.',
-    'options.translating_note'  => 'Traduzindo para <strong>{lang}</strong>. Campos em branco usam o valor do default.',
     'options.save_button'       => 'Salvar opções',
 
     'options.error_not_found' => "Options page '{key}' não definida.",
@@ -917,8 +922,6 @@ return [
     'fields.gallery_empty'           => 'Nenhuma imagem ainda. Clique em "Adicionar imagens" para começar.',
     'fields.gallery_add'             => 'Adicionar imagens',
     'fields.boolean_yes'             => 'Sim',
-    'fields.same_as_default_language' => 'Igual ao idioma padrão',
-    'fields.different_from_default_language' => 'Diferente do idioma padrão',
     'fields.link_open_new_tab'       => 'Abrir em nova aba',
     'fields.link_url_label'          => 'URL',
     'fields.link_url_format'         => 'Use um endereço que comece com https:// ou com / (uma página do site). Também valem #, mailto: e tel:.',
@@ -1063,6 +1066,7 @@ return [
     'api.translations.unknown_language' => 'Este idioma não está ativo no site, ou é o idioma padrão.',
     'api.translations.disabled'         => 'As traduções estão desligadas neste site.',
     'api.translations.not_translatable' => 'Este grupo de opções não tem traduções.',
+    'api.translations.common_field'     => 'Este campo é igual em todos os idiomas: mande-o em `fields`.',
     'api.field.not_id'                  => 'Este valor tem de ser um id: um número inteiro maior que zero.',
     'api.field.not_utf8'                => 'Este texto não está em UTF-8 válido.',
     'api.warning.slug_adjusted'         => 'O endereço “{requested}” já está em uso; foi gravado como “{slug}”.',

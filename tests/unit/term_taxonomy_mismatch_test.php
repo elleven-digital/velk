@@ -49,7 +49,7 @@ if (!function_exists('ttm_boot')) {
         $pdo->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
         $pdo->exec('CREATE TABLE terms (id INTEGER PRIMARY KEY, taxonomy TEXT, slug TEXT, name TEXT, parent_id INTEGER, template TEXT,
                     fields TEXT, sort_order INTEGER NOT NULL DEFAULT 0, name_translations TEXT, slug_translations TEXT,
-                    fields_translations TEXT, created_at TEXT, updated_at TEXT)');
+                    fields_translations TEXT, active_translations TEXT NULL, created_at TEXT, updated_at TEXT)');
         $pdo->exec('CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT, password_hash TEXT, name TEXT, role TEXT,
                     two_factor_enabled INTEGER DEFAULT 0, locale TEXT, created_at TEXT)');
         $ins = $pdo->prepare("INSERT INTO terms (id, taxonomy, slug, name, fields, created_at, updated_at) VALUES (?, ?, ?, ?, '[]', '2026-01-01', '2026-01-01')");

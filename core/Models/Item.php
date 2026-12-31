@@ -4,10 +4,10 @@ declare(strict_types=1);
 
 namespace Velk\Models;
 
+use Velk\ActiveTranslation;
 use Velk\App;
 use Velk\Config;
 use Velk\PathChain;
-use Velk\Richtext;
 use Velk\TranslatedSlug;
 
 final class Item
@@ -40,6 +40,8 @@ final class Item
     public array $slugTranslations = [];
     /** @var array<string, array<string, mixed>> */
     public array $fieldsTranslations = [];
+    /** @var array<string, bool> idioma => tradução ativa? (ActiveTranslation) */
+    public array $activeTranslations = [];
 
     public static function fromRow(array $row): self
     {
@@ -60,6 +62,7 @@ final class Item
         $i->titleTranslations = self::decodeJson($row['title_translations'] ?? null);
         $i->slugTranslations  = self::decodeJson($row['slug_translations'] ?? null);
         $i->fieldsTranslations = self::decodeJson($row['fields_translations'] ?? null);
+        $i->activeTranslations = self::decodeJson($row['active_translations'] ?? null);
 
         return $i;
     }
@@ -488,80 +491,58 @@ final class Item
     }
 
     /**
-     * Title in a specific language. Falls back to the default-language
-     * value (column `title`) when no translation exists for the
-     * requested language. Callers pass the request's active language;
-     * the default-language case is the hot path (no JSON lookup).
+     * O item existe em $language: a tradução está ativa (ActiveTranslation)
+     * ou é o idioma padrão. Sem ela, o item aparece naquele idioma com o
+     * conteúdo do padrão.
      */
+    public function hasTranslationIn(string $language): bool
+    {
+        return $language === App::instance()->config->defaultLanguage() || $this->isTranslatedIn($language);
+    }
+
+    private function isTranslatedIn(string $language): bool
+    {
+        return ActiveTranslation::isActive($this->activeTranslations, $language, $this->titleTranslations, $this->slugTranslations, $this->fieldsTranslations);
+    }
+
+    /** Título em $language: o da tradução ativa, ou o padrão (também se ela não tem título). */
     public function titleIn(string $language): string
     {
-        $value = $this->titleTranslations[$language] ?? '';
+        $value = $this->isTranslatedIn($language) ? $this->titleTranslations[$language] ?? '' : '';
         return $value !== '' ? $value : $this->title;
     }
 
     /**
-     * Slug in a specific language. Same fallback rule as titleIn — and
-     * the same rule the router follows: without a translated slug, the
-     * item answers in that language at its default slug.
+     * Slug em $language: o da tradução ativa, ou o padrão. A mesma regra do
+     * roteador (TranslatedSlug): sem slug traduzido em uso, o item atende
+     * naquele idioma pelo slug padrão.
      */
     public function slugIn(string $language): string
     {
-        $value = $this->slugTranslations[$language] ?? '';
-        return $value !== '' ? $value : $this->slug;
+        return $this->hasSlugIn($language) ? $this->slugTranslations[$language] : $this->slug;
     }
 
+    /** O item tem slug próprio em uso em $language? */
     public function hasSlugIn(string $language): bool
     {
-        return isset($this->slugTranslations[$language]) && $this->slugTranslations[$language] !== '';
+        return ($this->slugTranslations[$language] ?? '') !== '' && $this->isTranslatedIn($language);
     }
 
-    /**
-     * Get a single field value in a specific language. Returns the
-     * translated value when present, otherwise falls back to the
-     * default-language value, otherwise the supplied default.
-     */
+    /** Um campo em $language, pela regra de fieldsIn(); `$default` se ele não tem valor. */
     public function fieldIn(string $name, string $language, mixed $default = null): mixed
     {
-        $translated = $this->translatedFields($language)[$name] ?? null;
-        // Um richtext sem nada escrito (`<p></p>`) conta como não traduzido:
-        // o painel gravava isso para toda aba de tradução em branco.
-        if ($translated !== null && $translated !== '' && !Richtext::isEmptyDocument($translated)) {
-            return $translated;
-        }
-        return $this->fields[$name] ?? $default;
+        return $this->fieldsIn($language)[$name] ?? $default;
     }
 
     /**
-     * Whole fields array for one language. Default-language values
-     * are merged underneath so missing translations gracefully fall
-     * back. The merge is shallow — repeaters and flexible blocks
-     * fall back as a whole, not per-row.
+     * Os campos em $language: com a tradução ativa, os dela — vazios
+     * incluídos —, mais os comuns a todos os idiomas; senão, os do padrão.
      */
     public function fieldsIn(string $language): array
     {
-        $translated = $this->translatedFields($language);
-        if ($translated === []) return $this->fields;
-        // Mesma regra de fieldIn(): um richtext sem nada escrito não cobre o
-        // valor do idioma padrão.
-        $translated = array_filter($translated, static fn($value) => !Richtext::isEmptyDocument($value));
-        return array_merge($this->fields, $translated);
-    }
-
-    /**
-     * Os campos traduzidos de um idioma, sem o preço da loja. Ele é um só em
-     * todos os idiomas: o checkout atende num endereço sem idioma e cobra o do
-     * padrão. Até a v3.11.0 a aba de tradução aceitava outro, e a página
-     * mostrava um valor que não era o cobrado.
-     *
-     * @return array<string,mixed>
-     */
-    private function translatedFields(string $language): array
-    {
-        $translated = $this->fieldsTranslations[$language] ?? [];
-        if (isset($translated['price']) && App::instance()->config->isItemTypeSellable($this->type)) {
-            unset($translated['price']);
-        }
-        return $translated;
+        if (!$this->isTranslatedIn($language)) return $this->fields;
+        $common = App::instance()->config->commonFields('item', $this->type, $this->template);
+        return ActiveTranslation::fields($this->fields, $this->fieldsTranslations[$language] ?? [], $common);
     }
 
     /**
@@ -572,10 +553,8 @@ final class Item
     /**
      * Valor de um campo NO IDIOMA ATIVO da requisição.
      *
-     * Delega para `fieldIn()`, que já cai no valor do idioma padrão quando
-     * não há tradução — então num site mono-idioma, ou num campo que ninguém
-     * traduz (preço, por exemplo), o resultado é idêntico ao de ler
-     * `$this->fields` direto.
+     * Delega para `fieldIn()`: num site mono-idioma, ou num item sem tradução
+     * ativa, o resultado é idêntico ao de ler `$this->fields` direto.
      *
      * Resolver o idioma AQUI, e não só no helper global, é o que permite
      * escrever um tema inteiro com objetos, sem `with_context()`. O
@@ -773,7 +752,7 @@ final class Item
         // (abas preenchidas antes de o item existir). Mesma regra do save()
         // e de Term::create: vazio vira NULL. Sem a chave no array — o
         // item:create do CLI — a coluna nem entra no INSERT.
-        foreach (['title_translations', 'slug_translations', 'fields_translations'] as $column) {
+        foreach (['title_translations', 'slug_translations', 'fields_translations', 'active_translations'] as $column) {
             if (array_key_exists($column, $data)) {
                 $payload[$column] = !empty($data[$column])
                     ? json_encode($data[$column], JSON_UNESCAPED_UNICODE)
@@ -798,20 +777,10 @@ final class Item
         // i18n Phase 3 — per-language column updates. Callers pass
         // empty arrays to clear translations (translates as NULL in
         // DB) or full maps to replace.
-        if (array_key_exists('title_translations', $data)) {
-            $update['title_translations'] = $data['title_translations'] === []
-                ? null
-                : json_encode($data['title_translations'], JSON_UNESCAPED_UNICODE);
-        }
-        if (array_key_exists('slug_translations', $data)) {
-            $update['slug_translations'] = $data['slug_translations'] === []
-                ? null
-                : json_encode($data['slug_translations'], JSON_UNESCAPED_UNICODE);
-        }
-        if (array_key_exists('fields_translations', $data)) {
-            $update['fields_translations'] = $data['fields_translations'] === []
-                ? null
-                : json_encode($data['fields_translations'], JSON_UNESCAPED_UNICODE);
+        foreach (['title_translations', 'slug_translations', 'fields_translations', 'active_translations'] as $column) {
+            if (array_key_exists($column, $data)) {
+                $update[$column] = $data[$column] === [] ? null : json_encode($data[$column], JSON_UNESCAPED_UNICODE);
+            }
         }
 
         if ($update !== []) {

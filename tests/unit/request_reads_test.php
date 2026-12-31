@@ -30,11 +30,11 @@ if (!function_exists('rrd_boot')) {
         $pdo = rrd_pdo();
         $pdo->exec('CREATE TABLE media (id INTEGER PRIMARY KEY, filename TEXT, original_name TEXT, mime TEXT, size INTEGER,
             width INTEGER, height INTEGER, alt TEXT, alt_translations TEXT, meta TEXT, created_at TEXT)');
-        $pdo->exec('CREATE TABLE settings (setting_key TEXT PRIMARY KEY, value TEXT, value_translations TEXT)');
+        $pdo->exec('CREATE TABLE settings (setting_key TEXT PRIMARY KEY, value TEXT, value_translations TEXT, active_translations TEXT NULL)');
         $pdo->exec('CREATE TABLE tracking_scripts (id INTEGER PRIMARY KEY, label TEXT, code TEXT, location TEXT,
             category TEXT, enabled INTEGER, sort_order INTEGER, created_at TEXT)');
         $pdo->exec("INSERT INTO media (id, filename, original_name, mime, size, created_at) VALUES (1, 'a.jpg', 'a.jpg', 'image/jpeg', 1, '2026-01-01')");
-        $pdo->exec("INSERT INTO settings VALUES ('options.contato', '{\"fone\":\"11\"}', '{\"en\":{\"fone\":\"+55 11\"}}')");
+        $pdo->exec("INSERT INTO settings (setting_key, value, value_translations) VALUES ('options.contato', '{\"fone\":\"11\"}', '{\"en\":{\"fone\":\"+55 11\"}}')");
         $pdo->exec("INSERT INTO tracking_scripts VALUES (1, 'GTM', 'a', 'head', '', 1, 0, '2026-01-01'),
             (2, 'Pixel', 'b', 'head', 'marketing', 1, 1, '2026-01-01'), (3, 'Chat', 'c', 'body_end', '', 1, 0, '2026-01-01'),
             (4, 'Antigo', 'd', 'body_start', 'marketing', 0, 0, '2026-01-01')");

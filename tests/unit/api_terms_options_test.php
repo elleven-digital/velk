@@ -47,7 +47,8 @@ function atm_boot(): App
         ];
         return $site;
     });
-    $app->db->query('CREATE TABLE settings (setting_key TEXT PRIMARY KEY, value TEXT, value_translations TEXT, updated_at TEXT)');
+    $app->db->query('CREATE TABLE settings (setting_key TEXT PRIMARY KEY, value TEXT, value_translations TEXT, active_translations TEXT NULL, updated_at TEXT)');
+    \Velk\Models\Option::flushCache();
     return $app;
 }
 
@@ -152,7 +153,7 @@ test('API termos: GET devolve o formato da spec', function () {
     check_same(null, $data['template']);
     check_same(null, $data['parent_id']);
     check_same(atm_ks(atm_cat(['cor' => 'azul', 'destaque' => true])), atm_ks($data['fields']));
-    check_same(['en' => ['name' => 'News', 'slug' => 'news', 'fields' => ['cor' => 'blue']]], $data['translations']);
+    check_same(['en' => ['active' => true, 'name' => 'News', 'slug' => 'news', 'fields' => ['cor' => 'blue']]], $data['translations']);
     check_same('https://site.test/categoria/noticias', $data['url']);
     check_same(0, $data['sort_order']);
 
@@ -366,7 +367,7 @@ test('API termos: PATCH de um campo traduzido mantém os outros em en e os do id
     ])['id'];
 
     $data = api_json(api_call('PATCH', "/terms/categoria/{$id}", $token, ['translations' => ['en' => ['fields' => ['resumo' => 'Short']]]]))['data'];
-    check_same(['fields' => ['cor' => 'blue', 'resumo' => 'Short'], 'name' => 'News', 'slug' => 'news'], atm_ks($data['translations']['en']));
+    check_same(['active' => true, 'fields' => ['cor' => 'blue', 'resumo' => 'Short'], 'name' => 'News', 'slug' => 'news'], atm_ks($data['translations']['en']));
     check_same(atm_cat(['cor' => 'azul', 'resumo' => 'Resumo']), $data['fields']);
 
     $data = api_json(api_call('PATCH', "/terms/categoria/{$id}", $token, ['translations' => ['en' => null]]))['data'];
@@ -380,8 +381,8 @@ test('API termos: PATCH de um campo traduzido mantém os outros em en e os do id
 test('API termos: slug traduzido que disputa endereço devolve slug_conflict', function () {
     atm_boot();
     $token = atm_full();
-    atm_create($token, ['name' => 'Um', 'translations' => ['en' => ['slug' => 'same']]]);
-    $r = api_json(api_call('POST', '/terms/categoria', $token, ['name' => 'Dois', 'translations' => ['en' => ['slug' => 'same']]]), 201);
+    atm_create($token, ['name' => 'Um', 'translations' => ['en' => ['name' => 'One', 'slug' => 'same']]]);
+    $r = api_json(api_call('POST', '/terms/categoria', $token, ['name' => 'Dois', 'translations' => ['en' => ['name' => 'Two', 'slug' => 'same']]]), 201);
     $codes = array_column($r['warnings'] ?? [], 'code');
     check(in_array('slug_conflict', $codes, true), 'avisos: ' . json_encode($r['warnings'] ?? null));
 });
@@ -516,14 +517,14 @@ test('API opções: traduções por idioma, campo a campo; null remove o idioma'
     api_json(api_call('PATCH', '/options/contato', $token, ['fields' => ['aviso' => 'Oi', 'fone' => '1']]));
 
     $data = api_json(api_call('PATCH', '/options/contato', $token, ['translations' => ['en' => ['fields' => ['aviso' => 'Hi', 'fone' => '2']]]]))['data'];
-    check_same(['en' => ['fields' => ['aviso' => 'Hi', 'fone' => '2']]], atm_ks($data['translations']));
+    check_same(['en' => ['active' => true, 'fields' => ['aviso' => 'Hi', 'fone' => '2']]], atm_ks($data['translations']));
 
     $data = api_json(api_call('PATCH', '/options/contato', $token, ['translations' => ['en' => ['fields' => ['aviso' => 'Hello']]]]))['data'];
-    check_same(['en' => ['fields' => ['aviso' => 'Hello', 'fone' => '2']]], atm_ks($data['translations']), 'fone fica');
+    check_same(['en' => ['active' => true, 'fields' => ['aviso' => 'Hello', 'fone' => '2']]], atm_ks($data['translations']), 'fone fica');
     check_same('Oi', $data['fields']['aviso'], 'idioma padrão intacto');
 
     $data = api_json(api_call('PATCH', '/options/contato', $token, ['translations' => ['en' => ['fields' => ['aviso' => null]]]]))['data'];
-    check_same(['en' => ['fields' => ['fone' => '2']]], $data['translations'], 'null remove o campo traduzido');
+    check_same(['en' => ['active' => true, 'fields' => ['aviso' => null, 'fone' => '2']]], atm_ks($data['translations']), 'null deixa o campo em branco');
 
     $data = api_json(api_call('PATCH', '/options/contato', $token, ['translations' => ['en' => null]]))['data'];
     check_same([], $data['translations'], 'null remove o idioma');
@@ -586,7 +587,7 @@ test('API opções: chave órfã gravada fora da API não sai no GET e gravar os
 test('API termos: chave órfã no pacote traduzido sai no PATCH de outro campo; en:null remove o idioma inteiro', function () {
     atm_boot();
     $token = atm_full();
-    $id = atm_create($token, ['name' => 'Notícias', 'translations' => ['en' => ['fields' => ['cor' => 'blue']]]])['id'];
+    $id = atm_create($token, ['name' => 'Notícias', 'translations' => ['en' => ['name' => 'News', 'fields' => ['cor' => 'blue']]]])['id'];
     App::instance()->db->query('UPDATE terms SET fields_translations = ? WHERE id = ?', [json_encode(['en' => ['cor' => 'blue', 'orfao' => 'o']]), $id]);
 
     api_json(api_call('PATCH', "/terms/categoria/{$id}", $token, ['translations' => ['en' => ['fields' => ['resumo' => 'R']]]]));

@@ -835,31 +835,19 @@ const readFieldValue = (fieldEl) => {
   return input ? input.value : null;
 };
 
-// Caixa de marcar da aba de tradução (FieldRenderer::renderTranslatedBoolean).
-//
-// Acompanha a do idioma padrão até alguém a mudar neste idioma. O campo oculto
-// é o que vai no envio: vazio enquanto acompanha, "1" ou "0" quando a resposta
-// daqui é outra. Deixar a caixa como a do idioma padrão volta a acompanhar.
-const initTranslatedBoolean = (box) => {
-  const control = box.closest('.field__control');
-  const answer = control.querySelector('input[type="hidden"]');
-  const note = control.querySelector('[data-same]');
-  const main = box.form.elements[answer.name.replace(/^fields_translations\[[^\]]+\]/, 'fields')];
-
-  const sync = () => {
-    box.checked = answer.value === '' ? main.checked : answer.value === '1';
-    note.textContent = box.checked === main.checked ? note.dataset.same : note.dataset.different;
-  };
-  box.addEventListener('change', () => {
-    if (box.checked === main.checked) answer.value = '';
-    else answer.value = box.checked ? '1' : '0';
-    sync();
+// O navegador confere os controles ao salvar, e um escondido trava o Salvar sem
+// nada na tela: ele tenta focar um campo que a pessoa não vê, desiste, e a
+// página só não envia. Nas duas áreas que o painel esconde, o obrigatório
+// (`data-required`, do FieldRenderer) deixa de ser exigido, e um e-mail ou um
+// link pela metade sai da conferência com o `readOnly`. Os dois continuam no
+// envio. Uma aba de idioma fechada não entra aqui: o que falta nela é exigido, e
+// o ouvinte de `invalid` abre a aba.
+const syncValidation = (area) => {
+  area.querySelectorAll('input, textarea, select').forEach((el) => {
+    const hidden = el.closest('[data-show-if][hidden], [data-translation-on][hidden]') !== null;
+    if ('required' in el.dataset) el.required = !hidden;
+    if ('readOnly' in el) el.readOnly = hidden;
   });
-  main.addEventListener('change', sync);
-  // Ao voltar para a tela sem ter salvado, o navegador remarca as caixas
-  // depois deste script.
-  window.addEventListener('pageshow', sync);
-  sync();
 };
 
 // Campos condicionais (`show_if` no site.json).
@@ -878,18 +866,15 @@ const initConditionalField = (fieldEl) => {
   // nome de uma linha ANINHADA ou de outro idioma.
   const scopeOf = (el) => el.closest('[data-repeater-row], [data-flexible-row]')
     || el.closest('[data-lang-panel]') || el.closest('form') || document;
-  const controllerIn = (scope) => [...scope.querySelectorAll(`[data-field-name="${CSS.escape(cond.field)}"]`)]
+  const controllerIn = (scope) => [...(scope?.querySelectorAll(`[data-field-name="${CSS.escape(cond.field)}"]`) ?? [])]
     .find((el) => scopeOf(el) === scope);
   const scope = scopeOf(fieldEl);
-  const controller = controllerIn(scope);
+  // Na aba de um idioma, quem decide pode ser um campo igual em todos os
+  // idiomas: ele só está na primeira aba, a do idioma padrão — como o $common
+  // do FieldRenderer::renderFields().
+  const firstPanel = scope.matches?.('[data-lang-panel]') ? scope.parentElement.querySelector('[data-lang-panel]') : null;
+  const controller = controllerIn(scope) || controllerIn(firstPanel);
   if (!controller) return;
-
-  // Na aba de um idioma, uma resposta em branco herda a do idioma padrão (a
-  // primeira aba) — como o $inherited do FieldRenderer::renderFields().
-  const mainPanel = scope.matches?.('[data-lang-panel]')
-    ? scope.closest('form')?.querySelector('[data-lang-panel]')
-    : null;
-  const inherited = mainPanel && mainPanel !== scope ? controllerIn(mainPanel) : null;
 
   // Mesma tolerância do looseEquals no PHP: booleano normalizado, resto
   // comparado como string. `===` faria `equals: true` falhar num checkbox.
@@ -900,28 +885,36 @@ const initConditionalField = (fieldEl) => {
   };
 
   const sync = () => {
-    let current = readFieldValue(controller);
-    if (inherited && (current === null || current === '')) current = readFieldValue(inherited);
+    const current = readFieldValue(controller);
     let visible = true;
     if (Array.isArray(cond.in)) visible = cond.in.some((v) => eq(current, v));
     else if ('equals' in cond) visible = eq(current, cond.equals);
 
     fieldEl.hidden = !visible;
-    // `required` acompanha a visibilidade: obrigatório invisível trava o
-    // submit sem nada na tela explicando por quê.
-    if (fieldEl.dataset.requiredWhenVisible) {
-      fieldEl.querySelectorAll('input, textarea, select').forEach((el) => {
-        if (visible) el.setAttribute('required', '');
-        else el.removeAttribute('required');
-      });
-    }
+    syncValidation(fieldEl);
   };
 
-  [controller, inherited].forEach((el) => {
-    el?.addEventListener('input', sync);
-    el?.addEventListener('change', sync);
-  });
-  window.addEventListener('pageshow', sync); // como em initTranslatedBoolean
+  controller.addEventListener('input', sync);
+  controller.addEventListener('change', sync);
+  // Ao voltar para a tela sem ter salvado, o navegador devolve o que estava
+  // preenchido depois deste script.
+  window.addEventListener('pageshow', sync);
+  sync();
+};
+
+// A caixa "Tradução ativa", no topo da aba de um idioma
+// (layout/_translation_switch.php): marcada, a aba mostra os campos; sem
+// marcar, só o aviso de que o site usa o idioma padrão. Os campos escondidos
+// continuam no envio, para guardar o que já foi traduzido.
+const initTranslationSwitch = (box) => {
+  const panel = box.closest('[data-lang-panel]');
+  const sync = () => {
+    panel.querySelectorAll('[data-translation-on]').forEach((el) => { el.hidden = !box.checked; });
+    panel.querySelectorAll('[data-translation-off]').forEach((el) => { el.hidden = box.checked; });
+    syncValidation(panel);
+  };
+  box.addEventListener('change', sync);
+  window.addEventListener('pageshow', sync); // como em initConditionalField
   sync();
 };
 
@@ -937,6 +930,7 @@ const wireNewRow = (row) => {
   row.querySelectorAll('[data-gallery-field]').forEach(initGalleryField);
   row.querySelectorAll('[data-flexible-field]').forEach(initFlexibleField);
   row.querySelectorAll('[data-show-if]').forEach(initConditionalField);
+  syncValidation(row);
 };
 
 // Checkbox que revela outro bloco quando marcado.
@@ -2956,9 +2950,8 @@ document.addEventListener('click', (e) => {
 });
 bootEach('[data-gallery-field]', initGalleryField);
 bootEach('[data-flexible-field]', initFlexibleField);
-// Antes dos condicionais, que leem a caixa já com a resposta certa.
-bootEach('[data-translated-boolean]', initTranslatedBoolean);
 bootEach('[data-show-if]', initConditionalField);
+bootEach('[data-translation-switch]', initTranslationSwitch);
 bootEach('[data-reveal-target]', initRevealToggle);
 bootEach('[data-sortable-table]', initSortableTable);
 bootEach('[data-media-uploader]', initMediaUploader);

@@ -882,7 +882,7 @@ test('a tela: bloco de inscrições, situação por inscrição, filtro e botõe
     // O bloco de operação, com os valores gravados no formato do input.
     check(str_contains($html, 'action="/admin/forms/workshop/registration"'), 'formulário do bloco');
     check(str_contains($html, 'name="limited" value="1" checked'), 'vagas limitadas marcada');
-    check(str_contains($html, 'name="capacity"') && str_contains($html, 'value="10" required'), 'vagas, obrigatória porque visível');
+    check(str_contains($html, 'name="capacity"') && str_contains($html, 'value="10" data-required required'), 'vagas, obrigatória porque visível');
     check(str_contains($html, '<option value="auto" selected>'), 'com data: controle automático no select');
     check(str_contains($html, 'type="datetime-local" name="closes_at" id="reg_closes_at" value="2026-12-20T18:00"'), 'fim no formato do datetime-local');
     check(str_contains($html, 'type="datetime-local" name="opens_at" id="reg_opens_at" value=""'), 'início vazio');

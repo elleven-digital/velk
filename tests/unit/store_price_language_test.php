@@ -5,7 +5,6 @@ declare(strict_types=1);
 use Velk\App;
 use Velk\Config;
 use Velk\Models\Item;
-use Velk\Services\ItemService;
 use Velk\Services\OrderService;
 use Velk\Services\StripeClient;
 
@@ -56,7 +55,7 @@ test('preço da loja: field() e fieldsIn() ignoram um preço traduzido', functio
     $item = spl_boot('en');
     check_same('219,00', $item->field('price'), 'o tema que imprime o campo direto');
     check_same('219,00', $item->fieldIn('price', 'en'));
-    check_same(['price' => '219,00', 'resumo' => 'Warm'], $item->fieldsIn('en'));
+    check_same(['resumo' => 'Warm', 'price' => '219,00'], $item->fieldsIn('en'));
 });
 
 test('um campo `price` de um tipo que não vende continua traduzível', function () {
@@ -75,11 +74,4 @@ test('preço da loja: o carrinho cobra o do idioma padrão em qualquer idioma', 
         $lines = (new OrderService(new StripeClient('sk_test_x')))->resolveCart([['id' => $item->id, 'qty' => 1]]);
         check_same(21900, $lines[0]['unit_amount'] ?? null, $lang);
     }
-});
-
-test('preço da loja: os campos de uma tradução não têm o preço', function () {
-    spl_boot('pt-BR');
-    $nomes = static fn(array $defs): array => array_column($defs, 'name');
-    check_same(['resumo', 'price', 'meta_title', 'meta_description', 'og_image'], $nomes(ItemService::fieldDefs('produto', null)));
-    check_same(['resumo', 'meta_title', 'meta_description', 'og_image'], $nomes(ItemService::fieldDefs('produto', null, translated: true)));
 });

@@ -359,7 +359,7 @@ test('Item::setTerms: troca só a taxonomia pedida e deduplica (SQL portável)',
 
 // ─── Traduções ─────────────────────────────────────────────────────────────
 
-test('ItemService: tradução com null remove o idioma e idioma ausente fica', function () {
+test('ItemService: tradução com null remove o valor e idioma ausente fica', function () {
     its_boot();
     $item = ItemService::save('post', null, [
         'title' => 'Olá',
@@ -369,26 +369,26 @@ test('ItemService: tradução com null remove o idioma e idioma ausente fica', f
     ])->item;
 
     $saved = ItemService::save('post', $item, [
-        'title_translations' => ['en' => null],
+        'title_translations' => ['en' => 'Hi'],
         'slug_translations' => ['es' => null],
         'fields_translations' => ['en' => ['resumo' => 'Summary']],
     ])->item;
 
-    check_same(['es' => 'Hola'], $saved->titleTranslations);
+    check_same(['en' => 'Hi', 'es' => 'Hola'], $saved->titleTranslations);
     check_same(['en' => 'hello'], $saved->slugTranslations);
     check_same(['en' => ['resumo' => 'Summary'], 'es' => ['resumo' => 'Res']], $saved->fieldsTranslations);
 });
 
 test('ItemService: slug traduzido passa pelo slugify', function () {
     its_boot();
-    $item = ItemService::save('post', null, ['title' => 'Olá', 'slug_translations' => ['en' => 'Hello World']])->item;
+    $item = ItemService::save('post', null, ['title' => 'Olá', 'title_translations' => ['en' => 'Hello'], 'slug_translations' => ['en' => 'Hello World']])->item;
     check_same(['en' => 'hello-world'], $item->slugTranslations);
 });
 
 test('ItemService: o resultado traz os conflitos de slug do SlugConflicts', function () {
     its_boot();
     sib_item('post', 'my-post');
-    $result = ItemService::save('post', null, ['title' => 'Outro', 'status' => 'published', 'slug_translations' => ['en' => 'my-post']]);
+    $result = ItemService::save('post', null, ['title' => 'Outro', 'status' => 'published', 'title_translations' => ['en' => 'Other'], 'slug_translations' => ['en' => 'my-post']]);
     check_same(1, count($result->slugConflicts));
     check_same('en', $result->slugConflicts[0]['language']);
     check_same(false, $result->slugConflicts[0]['lost']);
@@ -473,11 +473,14 @@ test('painel: o preço da loja aparece só no idioma padrão, e um traduzido som
     its_post($app, 'post', $id, [
         'title' => 'Caneca', 'slug' => 'caneca', 'status' => 'published',
         'fields' => ['price' => '59,90', 'resumo' => 'Azul'],
-        'fields_translations' => ['en' => ['price' => '9,90', 'resumo' => 'Blue']],
+        'title_translations' => ['en' => 'Mug'],
+        'fields_translations' => ['en' => ['price' => '9,90', 'resumo' => 'Navy']],
+        'active_translations' => ['en' => '1'],
     ]);
     $item = Item::find($id);
     check_same('59,90', $item->fields['price']);
-    check_same(['en' => ['resumo' => 'Blue']], $item->fieldsTranslations);
+    check_same('Navy', $item->fieldsTranslations['en']['resumo']);
+    check(!array_key_exists('price', $item->fieldsTranslations['en']), 'o preço traduzido saiu');
 });
 
 test('painel: criar item grava título, slug, status e termos e volta para a edição', function () {
@@ -521,20 +524,20 @@ test('painel: termo de outra taxonomia vira flash de erro e o item não muda', f
     check_same('Antigo', Item::find($id)->title);
 });
 
-test('painel: slug traduzido é gravado como o slugify devolve, e vazio remove o idioma', function () {
+test('painel: slug traduzido passa pelo slugify, e em branco usa o do idioma padrão', function () {
     $app = its_panel();
     $id = sib_item('post', 'p', ['es' => 'antigo']);
 
     its_post($app, 'post', $id, [
         'title' => 'P',
         'slug' => 'p',
-        'slug_translations' => ['en' => '!!!', 'es' => '  '],
+        'title_translations' => ['en' => 'P en', 'es' => 'P es'],
+        'slug_translations' => ['en' => 'Novo Slug!', 'es' => '!!!'],
+        'active_translations' => ['en' => '1', 'es' => '1'],
     ]);
 
-    // Igual ao controller de antes: '' (depois do trim) vira null e sai do
-    // mapa; o resto passa pelo slugify e grava o que ele devolver, mesmo
-    // quando é o "item" de um texto só com pontuação.
-    check_same(['en' => slugify('!!!')], Item::find($id)->slugTranslations);
+    // Só pontuação não vira endereço nenhum: conta como em branco.
+    check_same(['en' => 'novo-slug'], Item::find($id)->slugTranslations);
 });
 
 test('painel: trocar o template em per_template grava só título/slug/status/template', function () {

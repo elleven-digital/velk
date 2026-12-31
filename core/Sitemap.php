@@ -127,15 +127,16 @@ final class Sitemap
             // one.
             $nodes = [];
             $rows = App::instance()->db->fetchAll(
-                'SELECT id, slug, parent_id, slug_translations, status, published_at, updated_at
+                'SELECT id, slug, parent_id, slug_translations, active_translations, status, published_at, updated_at
                  FROM items WHERE type = ? ORDER BY published_at DESC, created_at DESC',
                 [$type]
             );
+            $map = static fn(?string $json): array => (array) (json_decode((string) $json, true) ?? []);
             foreach ($rows as $row) {
                 $nodes[(int) $row['id']] = [
                     'slug' => (string) $row['slug'],
                     'parent' => $row['parent_id'] !== null ? (int) $row['parent_id'] : null,
-                    'slugs' => is_string($row['slug_translations']) ? (array) (json_decode($row['slug_translations'], true) ?? []) : [],
+                    'slugs' => ActiveTranslation::slugs($map($row['active_translations']), $map($row['slug_translations'])),
                 ];
             }
             $prefixes = [];
@@ -176,7 +177,8 @@ final class Sitemap
             $terms = Term::all($taxKey);
             $nodes = [];
             foreach ($terms as $term) {
-                $nodes[$term->id] = ['slug' => $term->slug, 'parent' => $term->parentId, 'slugs' => $term->slugTranslations];
+                $slugs = ActiveTranslation::slugs($term->activeTranslations, $term->slugTranslations);
+                $nodes[$term->id] = ['slug' => $term->slug, 'parent' => $term->parentId, 'slugs' => $slugs];
             }
             $prefixes = [];
             foreach (array_keys($langs) as $code) {
@@ -236,7 +238,7 @@ final class Sitemap
      * the records on each path: more than one is a slug conflict, decided by
      * owns().
      *
-     * @param array<int, array{slug: string, parent: ?int, slugs: array}> $nodes by id
+     * @param array<int, array{slug: string, parent: ?int, slugs: array}> $nodes by id; `slugs` = the translated ones in use
      * @param array<string, string> $prefixes language => type/taxonomy prefix
      * @return array<string, array{path: array<int, string>, taken: array<string, int>}>
      */

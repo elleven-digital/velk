@@ -1071,7 +1071,9 @@ $commands = [
         }
 
         foreach ($fieldLists as $path => $fields) {
-            foreach (Velk\FieldRenderer::validateFields($fields, $path) as $issue) {
+            // Os campos de membro e os de bloco não têm aba de idioma.
+            $translated = preg_match('/^(Member|Block )/', (string) $path) !== 1;
+            foreach (Velk\FieldRenderer::validateFields($fields, $path, $translated) as $issue) {
                 $issues[] = $issue;
             }
         }

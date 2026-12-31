@@ -28,12 +28,14 @@ final class ApiFieldInput
      * @param array<int,mixed>    $defs     as definições resolvidas (group e tabs são transparentes)
      * @param mixed               $incoming o objeto `fields` do JSON
      * @param array<string,mixed> $existing os valores gravados ([] ao criar)
-     * @param bool                $creating ao criar, todo `required` visível tem de vir
-     * @param bool                $required false nas traduções: o painel não exige campo
-     *                                      traduzido (vazio volta ao idioma padrão)
+     * @param bool                $creating todo `required` visível tem de vir, ou já estar em
+     *                                      `$existing` (o rascunho de uma tradução que fica ativa)
+     * @param bool                $required false numa tradução inativa: nada é exigido
+     * @param array<string,mixed> $common   numa tradução, os valores dos campos iguais em todos
+     *                                      os idiomas: um `show_if` pode depender de um deles
      * @return array{values: array<string,mixed>, errors: array<string,string>, warnings: list<array<string,mixed>>}
      */
-    public static function normalize(array $defs, mixed $incoming, array $existing, bool $creating, string $path = 'fields', bool $required = true): array
+    public static function normalize(array $defs, mixed $incoming, array $existing, bool $creating, string $path = 'fields', bool $required = true, array $common = []): array
     {
         if (!self::isObject($incoming)) {
             return [
@@ -76,19 +78,15 @@ final class ApiFieldInput
 
         foreach ($required ? $leaves : [] as $name => $field) {
             $key = "{$path}.{$name}";
-            $present = array_key_exists($name, $incoming);
-            if (empty($field['required']) || isset($unchanged[$name]) || isset($errors[$key])) {
+            if (empty($field['required']) || isset($errors[$key]) || !FieldRenderer::matchesShowIf($field, $common + $values)) {
                 continue;
             }
-            // Ao editar, só o que veio é checado.
-            if (!$creating && !$present) {
-                continue;
-            }
-            if (!FieldRenderer::matchesShowIf($field, $values)) {
+            // Ao editar, só o que veio e mudou é checado.
+            if (!$creating && (!array_key_exists($name, $incoming) || isset($unchanged[$name]))) {
                 continue;
             }
             $type = (string) ($field['type'] ?? 'text');
-            if (!$present || FieldRenderer::isEmptyTranslationValue($type, $values[$name] ?? null)) {
+            if (!array_key_exists($name, $merged) || FieldRenderer::isEmptyValue($type, $values[$name] ?? null)) {
                 $errors[$key] = __raw('api.field.required');
             }
         }

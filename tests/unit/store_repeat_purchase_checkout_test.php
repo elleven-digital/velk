@@ -54,7 +54,7 @@ if (!function_exists('src_boot')) {
         $pdo->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
         $pdo->exec('CREATE TABLE items (id INTEGER PRIMARY KEY, type TEXT, slug TEXT, parent_id INTEGER, title TEXT, template TEXT,
                     status TEXT, fields TEXT, sort_order INTEGER NOT NULL DEFAULT 0, published_at TEXT, created_at TEXT, updated_at TEXT,
-                    title_translations TEXT, slug_translations TEXT, fields_translations TEXT)');
+                    title_translations TEXT, slug_translations TEXT, fields_translations TEXT, active_translations TEXT NULL)');
         $pdo->exec('CREATE TABLE members (id INTEGER PRIMARY KEY, email TEXT, name TEXT, password_hash TEXT, type TEXT,
                     fields TEXT, stripe_customer_id TEXT, two_factor_enabled INTEGER DEFAULT 0, email_verified_at TEXT,
                     last_login_at TEXT, created_at TEXT, updated_at TEXT)');

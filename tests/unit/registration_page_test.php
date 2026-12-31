@@ -821,7 +821,7 @@ test('GET com token que não abre: o 404 do tema (not_found_page), status 404', 
     });
     $app->db->query('CREATE TABLE pages (id INTEGER PRIMARY KEY, page_key TEXT, title TEXT, fields TEXT,
         template TEXT NULL, slug TEXT NULL, parent_key TEXT NULL, updated_at TEXT NULL,
-        title_translations TEXT NULL, slug_translations TEXT NULL, fields_translations TEXT NULL)');
+        title_translations TEXT NULL, slug_translations TEXT NULL, fields_translations TEXT NULL, active_translations TEXT NULL)');
     $prop = new ReflectionProperty(Config::class, 'site');
     $site = $prop->getValue($app->config);
     $site['not_found_page'] = 'erro';

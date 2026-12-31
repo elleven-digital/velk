@@ -130,8 +130,8 @@ $regDate = static fn(?string $v): string => date('d/m/Y H:i', strtotime((string)
                         <span><?= __('forms.registration.capacity_limited') ?></span>
                     </label>
                 </div>
-                <div class="form-reg-qty" data-show-if="<?= e((string) json_encode(['field' => 'limited', 'equals' => true])) ?>" data-required-when-visible="1"<?= $regLimited ? '' : ' hidden' ?>>
-                    <input class="input" type="number" name="capacity" id="reg_capacity" min="1" step="1" inputmode="numeric" aria-label="<?= __('forms.registration.capacity_placeholder') ?>" placeholder="<?= __('forms.registration.capacity_placeholder') ?>" value="<?= e($regLimited ? (string) $regSettings->capacity : '') ?>"<?= $regLimited ? ' required' : '' ?>>
+                <div class="form-reg-qty" data-show-if="<?= e((string) json_encode(['field' => 'limited', 'equals' => true])) ?>"<?= $regLimited ? '' : ' hidden' ?>>
+                    <input class="input" type="number" name="capacity" id="reg_capacity" min="1" step="1" inputmode="numeric" aria-label="<?= __('forms.registration.capacity_placeholder') ?>" placeholder="<?= __('forms.registration.capacity_placeholder') ?>" value="<?= e($regLimited ? (string) $regSettings->capacity : '') ?>" data-required<?= $regLimited ? ' required' : '' ?>>
                 </div>
             </div>
             <p class="field__help"><?= __('forms.registration.capacity_help') ?></p>

@@ -250,7 +250,7 @@ test('API itens: GET devolve o formato da spec (fields sem SEO, seo, terms, tran
     check_same(['subtitulo' => 'Sub', 'resumo' => null, 'conteudo' => null, 'destaque' => true], $data['fields']);
     check_same(['meta_title' => 'Meta', 'meta_description' => null, 'og_image' => null], $data['seo']);
     check_same(['categoria' => [$cat], 'secao' => []], $data['terms']);
-    check_same(['en' => ['title' => 'Hello', 'slug' => 'hello', 'fields' => ['subtitulo' => 'Sub EN']]], $data['translations']);
+    check_same(['en' => ['active' => true, 'title' => 'Hello', 'slug' => 'hello', 'fields' => ['subtitulo' => 'Sub EN']]], $data['translations']);
     check_same('https://site.test/post/ola', $data['url']);
     check_same(0, $data['sort_order']);
     check(is_string($data['published_at']) && $data['published_at'] !== '', 'published_at');
@@ -361,7 +361,7 @@ test('API itens: slug traduzido que disputa endereço devolve slug_conflict com 
     sib_item('post', 'outro');
     $body = api_json(api_call('POST', '/items/post', ait_full(), [
         'title' => 'Novo',
-        'translations' => ['en' => ['slug' => 'outro']],
+        'translations' => ['en' => ['title' => 'New', 'slug' => 'outro']],
     ]), 201);
     $conflicts = array_values(array_filter($body['warnings'] ?? [], fn($w) => $w['code'] === 'slug_conflict'));
     check_same(1, count($conflicts), json_encode($body['warnings'] ?? null));
@@ -498,7 +498,7 @@ test('API itens: o preço da loja não tem tradução', function () {
 test('API itens: a url sai no idioma padrão mesmo com ?lang= de prévia', function () {
     ait_boot();
     $token = ait_full();
-    $created = ait_create($token, ['title' => 'Olá', 'translations' => ['en' => ['slug' => 'hello']]]);
+    $created = ait_create($token, ['title' => 'Olá', 'translations' => ['en' => ['title' => 'Hello', 'slug' => 'hello']]]);
     // O ?lang=en de prévia do site já resolvido para esta requisição.
     sib_i18n_current('en');
     $data = api_json(api_call('GET', "/items/post/{$created['id']}", $token, null, ['lang' => 'en']))['data'];
@@ -585,7 +585,7 @@ test('API itens (Foco 2): PATCH de um campo traduzido mantém os outros em en, o
     $before = ait_row($created['id']);
 
     $data = api_json(api_call('PATCH', "/items/post/{$created['id']}", $token, ['translations' => ['en' => ['fields' => ['resumo' => 'x']]]]))['data'];
-    check_same(['title' => 'Hello', 'slug' => null, 'fields' => ['subtitulo' => 'Sub EN', 'resumo' => 'x']], $data['translations']['en']);
+    check_same(['active' => true, 'title' => 'Hello', 'slug' => null, 'fields' => ['subtitulo' => 'Sub EN', 'resumo' => 'x']], $data['translations']['en']);
 
     $after = ait_row($created['id']);
     check_same($before['fields'], $after['fields'], 'campos do idioma padrão');

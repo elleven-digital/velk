@@ -25,10 +25,9 @@ final class Richtext
      *
      * O editor do painel nunca devolve '': vazio, ele grava `<p></p>` (ou um
      * título, uma lista, uma citação sem texto, se foi isso que sobrou depois
-     * de apagar tudo). Para uma tradução, isso é "não traduzido" — na hora
-     * de gravar um richtext (FieldRenderer::translationOverrides) e, pela
-     * forma mais estreita de isEmptyDocument(), na de ler (fieldIn/fieldsIn
-     * dos modelos, Option::getPathIn).
+     * de apagar tudo). Numa tradução ele é gravado como '': em branco é em
+     * branco, e um tema que testa `field('texto')` não pode achar texto ali
+     * (FieldRenderer::collectTranslation).
      *
      * Erra para o lado de manter: qualquer tag fora da lista acima, um
      * comentário, um `&nbsp;` contam como conteúdo. E só responde por HTML —
@@ -48,12 +47,11 @@ final class Richtext
      * começa por um bloco de texto (`<p>`, título, lista, citação, código),
      * como o editor grava?
      *
-     * É a regra da leitura das traduções (fieldIn/fieldsIn dos modelos,
-     * Option::getPathIn), onde o tipo do campo não está à mão: um campo de
-     * texto traduzido só com uma tag em linha — o ícone ou a bandeira de um
-     * idioma, `<i class="fi fi-us"></i>` — é tradução, e não pode cair no
-     * idioma padrão. Na gravação o tipo é conhecido, e isEmptyMarkup() só vale
-     * para richtext.
+     * Era a regra da leitura das traduções até a v3.11.0, e é com ela que a
+     * migração active_translations as converte. Ali o tipo do campo não está à
+     * mão: um campo de texto traduzido só com uma tag em linha — o ícone ou a
+     * bandeira de um idioma, `<i class="fi fi-us"></i>` — é tradução. Onde o
+     * tipo é conhecido, isEmptyMarkup() só vale para richtext.
      */
     public static function isEmptyDocument(mixed $value): bool
     {

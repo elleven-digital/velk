@@ -61,7 +61,7 @@ final class OptionController
             $values = $result['values'];
         }
 
-        $updates = [];
+        $translations = ['fields' => [], 'active' => []];
         if (array_key_exists('translations', $body)) {
             $incoming = $body['translations'];
             if (($def['translatable'] ?? true) === false) {
@@ -70,16 +70,10 @@ final class OptionController
                     $errors['translations'] = __raw('api.translations.not_translatable');
                 }
             } else {
-                $incoming = self::onlyFields($incoming, $errors);
-                $result = ApiTranslations::updates(
-                    $incoming,
-                    Option::getTranslations($group),
-                    $defs,
-                    $values
-                );
-                $errors += $result['errors'];
-                array_push($warnings, ...$result['warnings']);
-                $updates = $result['fields'];
+                $stored = ['fields' => Option::getTranslations($group), 'active' => Option::getActiveTranslations($group)];
+                $translations = ApiTranslations::updates($incoming, $stored, $defs, $values, null);
+                $errors += $translations['errors'];
+                array_push($warnings, ...$translations['warnings']);
             }
         }
 
@@ -87,7 +81,7 @@ final class OptionController
             throw ApiError::validation($errors);
         }
 
-        OptionService::save($group, $values, $updates);
+        OptionService::save($group, $values, $translations['fields'], $translations['active']);
         return ApiResponse::data(Presenter::option($group, $config), 200, $warnings);
     }
 
@@ -103,31 +97,5 @@ final class OptionController
         }
         $ctx->requirePermission("options:{$group}", $action);
         return $group;
-    }
-
-    /**
-     * Opções não têm título nem slug por idioma: de cada idioma só `fields`
-     * vale. Outra chave é erro (a validação do resto fica com o
-     * ApiTranslations); o valor que não é objeto passa adiante para ele recusar.
-     *
-     * @param array<string,string> $errors
-     */
-    private static function onlyFields(mixed $incoming, array &$errors): mixed
-    {
-        if (!ApiFieldInput::isObject($incoming)) {
-            return $incoming;
-        }
-        foreach ($incoming as $code => $entry) {
-            if (!ApiFieldInput::isObject($entry)) {
-                continue;
-            }
-            foreach (array_keys($entry) as $key) {
-                if ($key !== 'fields') {
-                    $errors["translations.{$code}.{$key}"] = __raw('api.field.unknown');
-                    unset($incoming[$code][$key]);
-                }
-            }
-        }
-        return $incoming;
     }
 }

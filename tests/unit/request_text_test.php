@@ -28,7 +28,7 @@ test('cadastro de membro: uma lista no lugar de um campo não vira a palavra "Ar
     $pdo->exec('CREATE TABLE members (id INTEGER PRIMARY KEY, email TEXT, name TEXT, password_hash TEXT, type TEXT, fields TEXT,
         two_factor_enabled INTEGER DEFAULT 0, email_verified_at TEXT, last_login_at TEXT, stripe_customer_id TEXT, created_at TEXT, updated_at TEXT)');
     $pdo->exec('CREATE TABLE rate_limit_hits (id INTEGER PRIMARY KEY, bucket TEXT, key_value TEXT, created_at TEXT)');
-    $pdo->exec('CREATE TABLE settings (setting_key TEXT PRIMARY KEY, value TEXT, value_translations TEXT)');
+    $pdo->exec('CREATE TABLE settings (setting_key TEXT PRIMARY KEY, value TEXT, value_translations TEXT, active_translations TEXT NULL)');
     (new ReflectionProperty(\Velk\Database::class, 'pdo'))->setValue($app->db, $pdo);
     $app->session->forget('member_id');
     $warnings = [];

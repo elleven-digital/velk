@@ -304,9 +304,9 @@ test('painel: modo list sem template escolhido mostra o erro de template', funct
     check_same(__('terms.error_choose_template'), $app->session->getFlash('error'));
 });
 
-test('painel: slug traduzido vazio remove o idioma e o preenchido passa pelo slugify', function () {
+test('painel: nome e slug traduzidos são gravados, e uma aba em branco não', function () {
     $app = tms_panel();
-    tms_post($app, 'categoria', null, ['name' => 'A', 'name_translations' => ['en' => 'A en'], 'slug_translations' => ['en' => 'A Slug', 'es' => '']]);
+    tms_post($app, 'categoria', null, ['name' => 'A', 'name_translations' => ['en' => 'A en'], 'slug_translations' => ['en' => 'A Slug', 'es' => ''], 'active_translations' => ['en' => '1', 'es' => '0']]);
     $term = Term::find((int) $app->db->fetchColumn('SELECT MAX(id) FROM terms'));
     check_same(['en' => 'a-slug'], $term->slugTranslations);
     check_same(['en' => 'A en'], $term->nameTranslations);
@@ -356,8 +356,4 @@ test('TermService: o sufixo -N que estoura 255 lança com slug e nada é gravado
     TermService::save('categoria', null, ['name' => 'A', 'slug' => $slug]);
     check_same(['slug'], array_keys(tms_invalid('categoria', null, ['name' => 'B', 'slug' => $slug])->errors));
     check_same(1, (int) App::instance()->db->fetchColumn('SELECT COUNT(*) FROM terms'));
-});
-
-test('Translations::merge: só toca os idiomas dados e null remove', function () {
-    check_same(['en' => 'x', 'pt' => 'b'], \Velk\Services\Translations::merge(['en' => 'a', 'es' => 'c', 'pt' => 'b'], ['en' => 'x', 'es' => null]));
 });

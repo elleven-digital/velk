@@ -99,8 +99,8 @@ final class PageService
      * - `title`, `slug`, `template`, `parent` (page_key do pai, `''` = raiz);
      * - `fields`: valores já coletados dos campos do template; substitui o
      *   conjunto inteiro;
-     * - `title_translations`, `slug_translations`, `fields_translations`:
-     *   atualizações por idioma, valor ou null para remover o idioma.
+     * - `title_translations`, `slug_translations`, `fields_translations` e
+     *   `active_translations`: atualizações por idioma (Translations::apply).
      *
      * @throws ValidationException com as chaves `title`, `slug`, `template`, `parent`
      */
@@ -173,7 +173,7 @@ final class PageService
             }
         }
 
-        $maps = self::attempt($errors, fn() => self::translationMaps($page, $data));
+        $maps = self::attempt($errors, fn() => Translations::apply($page, $data, 'title'));
 
         if ($errors !== []) {
             throw new ValidationException($errors);
@@ -193,7 +193,7 @@ final class PageService
      * Quem só lê a página não passa por aqui, então ler não grava nada.
      *
      * `$data`, todas opcionais: `fields` (valores já coletados; substitui o
-     * conjunto inteiro; ausente mantém) e as três `*_translations`.
+     * conjunto inteiro; ausente mantém) e as quatro `*_translations`.
      *
      * @param array<string,mixed> $config a definição da página no site.json
      * @throws ValidationException com a chave `key` se existe página personalizada com a mesma chave
@@ -209,7 +209,7 @@ final class PageService
             throw new ValidationException(['key' => __('pages.error_conflict_json', ['key' => $key])]);
         }
 
-        $maps = self::translationMaps($existing, $data);
+        $maps = Translations::apply($existing, $data, 'title');
 
         $fields = array_key_exists('fields', $data) ? (array) $data['fields'] : ($existing?->fields ?? []);
         $defs = self::fieldDefs((array) ($config['fields'] ?? []));
@@ -219,11 +219,7 @@ final class PageService
         $app->db->transaction(function () use ($key, $label, $fields, $maps): void {
             $row = Page::upsert($key, $label, $fields);
             if ($maps !== []) {
-                $row->saveTranslations(
-                    $maps['title_translations'] ?? $row->titleTranslations,
-                    $maps['slug_translations'] ?? $row->slugTranslations,
-                    $maps['fields_translations'] ?? $row->fieldsTranslations
-                );
+                $row->saveTranslations($maps['title_translations'], $maps['slug_translations'], $maps['fields_translations'], $maps['active_translations']);
             }
         });
 
@@ -241,36 +237,6 @@ final class PageService
     {
         $config = App::instance()->config;
         return array_merge($config->resolveFields($fields), $config->seoFields());
-    }
-
-    /**
-     * Traduções mescladas sobre as atuais, só das chaves presentes em
-     * `$data`. Título e slug passam pelas guardas de texto; o slug vira slug
-     * de URL; vazio remove o idioma (a aba vazia é "sem tradução").
-     *
-     * @return array<string,array<string,mixed>> chave de `$data` → mapa completo
-     */
-    private static function translationMaps(?Page $existing, array $data): array
-    {
-        $maps = [];
-        $properties = ['title_translations' => 'titleTranslations', 'slug_translations' => 'slugTranslations', 'fields_translations' => 'fieldsTranslations'];
-        foreach ($properties as $key => $property) {
-            if (!array_key_exists($key, $data)) {
-                continue;
-            }
-            $updates = (array) $data[$key];
-            if ($key !== 'fields_translations') {
-                $updates = TextRules::translations($key, $updates);
-                foreach ($updates as $code => $value) {
-                    if ($value !== null && $key === 'slug_translations') {
-                        $value = self::sanitizeSlug($value);
-                    }
-                    $updates[$code] = $value === '' ? null : $value;
-                }
-            }
-            $maps[$key] = Translations::merge($existing?->{$property} ?? [], $updates);
-        }
-        return $maps;
     }
 
     /**

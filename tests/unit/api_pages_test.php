@@ -214,7 +214,7 @@ test('API páginas: traduções da página do site.json mesclam campo a campo', 
         'translations' => ['en' => ['title' => 'About', 'slug' => 'about', 'fields' => ['missao' => 'Mission', 'tagline' => 'Tag']]],
     ]));
     $data = api_json(api_call('PATCH', '/pages/sobre', $token, ['translations' => ['en' => ['fields' => ['tagline' => 'Tag2']]]]))['data'];
-    check_same(['title' => 'About', 'slug' => 'about', 'fields' => ['missao' => 'Mission', 'tagline' => 'Tag2']], $data['translations']['en']);
+    check_same(['active' => true, 'title' => 'About', 'slug' => 'about', 'fields' => ['missao' => 'Mission', 'tagline' => 'Tag2']], $data['translations']['en']);
     check_same(['missao' => 'M', 'tagline' => 'T'], $data['fields']);
     check_same('https://site.test/sobre', $data['url'], 'a url é a do idioma padrão');
 
@@ -241,7 +241,7 @@ test('API páginas: POST cria a personalizada com campos, SEO e traduções e re
     check_same('servicos', $data['parent']);
     check_same(['chamada' => 'Compre', 'resumo' => 'Barato'], $data['fields']);
     check_same(['meta_title' => 'Promo', 'meta_description' => null, 'og_image' => null], $data['seo']);
-    check_same(['en' => ['title' => 'Promotion', 'slug' => 'promotion', 'fields' => ['chamada' => 'Buy']]], $data['translations']);
+    check_same(['en' => ['active' => true, 'title' => 'Promotion', 'slug' => 'promotion', 'fields' => ['chamada' => 'Buy']]], $data['translations']);
     check_same('https://site.test/servicos/promo', $data['url']);
 
     $row = apg_row('promo');
@@ -384,7 +384,7 @@ test('API páginas: PATCH estreito de tradução não apaga os outros campos nem
         'translations' => ['en' => ['title' => 'Promo EN', 'fields' => ['chamada' => 'Hi', 'resumo' => 'S']]],
     ]);
     $data = api_json(api_call('PATCH', '/pages/promo', $token, ['translations' => ['en' => ['fields' => ['resumo' => 'S2']]]]))['data'];
-    check_same(['title' => 'Promo EN', 'slug' => null, 'fields' => ['chamada' => 'Hi', 'resumo' => 'S2']], $data['translations']['en']);
+    check_same(['active' => true, 'title' => 'Promo EN', 'slug' => null, 'fields' => ['chamada' => 'Hi', 'resumo' => 'S2']], $data['translations']['en']);
     check_same(['chamada' => 'Oi', 'resumo' => 'R'], $data['fields']);
 });
 

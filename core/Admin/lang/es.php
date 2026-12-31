@@ -189,7 +189,6 @@ return [
     'items.seo_meta_description_help'  => 'Resumen corto (hasta ~160 caracteres) usado en búsquedas y en las vistas previas al compartir.',
     'items.seo_og_image_label'         => 'Imagen para compartir',
     'items.seo_og_image_help'          => 'Se muestra cuando el enlace se comparte en redes sociales y WhatsApp. Recomendado: 1200×630.',
-    'items.translating_note'         => 'Traduciendo a <strong>{lang}</strong>. Los campos en blanco usan el valor del idioma predeterminado.',
     'items.default_value'            => 'Predeterminado: {value}',
     'items.url_label'                => 'URL:',
     'items.save_draft'               => 'Guardar borrador',
@@ -234,7 +233,6 @@ return [
     'pages.no_custom_fields_template'  => 'La plantilla seleccionada no declara campos personalizados.',
     'pages.no_custom_fields_json'      => 'Esta página no tiene campos personalizados en <code>site.json</code>.',
     'pages.seo_help'                   => 'Cómo aparece esta página en los resultados de búsqueda, en las pestañas del navegador y en las vistas previas compartidas.',
-    'pages.translating_note'           => 'Traduciendo a <strong>{lang}</strong>.',
     'pages.translating_note_json_hint' => 'El título y la URL de esta página vienen de <code>site.json</code> en el idioma predeterminado — aquí solo editas las traducciones.',
     'pages.field_slug'                 => 'Slug (URL)',
     'pages.updated_at'                 => 'Última actualización: {date}',
@@ -296,7 +294,7 @@ return [
     'terms.field_name'       => 'Nombre',
     'terms.field_parent'     => 'Término superior',
     'terms.parent_none'      => '— sin superior —',
-    'terms.translating_note' => 'Traduciendo a <strong>{lang}</strong>. El término superior se comparte entre idiomas.',
+    'terms.translating_note' => 'El término superior se comparte entre idiomas.',
 
     'terms.error_taxonomy_not_found' => "Taxonomía '{taxonomy}' no encontrada.",
     'terms.error_term_not_found'     => 'Término no encontrado.',
@@ -311,6 +309,14 @@ return [
     'terms.error_invalid_parent'     => 'Término superior inválido — debe ser un término de la misma taxonomía.',
     'terms.error_self_parent'        => 'Un término no puede ser superior de sí mismo.',
     'terms.error_parent_cycle'       => 'El término superior no puede ser descendiente de sí mismo (esto crearía un ciclo).',
+
+    // traduções (o topo das abas de idioma)
+    'translation.active'                => 'Traducción activa',
+    'translation.uses_tab'              => 'El sitio en {lang} usa solo lo que está en esta pestaña.',
+    'translation.uses_default'          => 'El sitio en {lang} usa el contenido en {default}.',
+    'translation.common_fields'         => 'Los campos iguales en todos los idiomas están en la pestaña {default}.',
+    'translation.error_title_required' => 'La traducción en {lang} está activa y necesita un título.',
+    'translation.error_name_required'  => 'La traducción en {lang} está activa y necesita un nombre.',
 
     // media
     'media.title'                       => 'Medios',
@@ -624,7 +630,6 @@ return [
     // options
     'options.subtitle_fallback' => 'Opciones del sitio · <code>options.{key}</code>',
     'options.no_fields'         => 'Esta página de opciones no tiene campos definidos en <code>site.json</code>.',
-    'options.translating_note'  => 'Traduciendo a <strong>{lang}</strong>. Los campos en blanco usan el valor del predeterminado.',
     'options.save_button'       => 'Guardar opciones',
 
     'options.error_not_found' => "La página de opciones '{key}' no está definida.",
@@ -917,8 +922,6 @@ return [
     'fields.gallery_empty'           => 'Aún no hay imágenes. Haz clic en "Agregar imágenes" para empezar.',
     'fields.gallery_add'             => 'Agregar imágenes',
     'fields.boolean_yes'             => 'Sí',
-    'fields.same_as_default_language' => 'Igual al idioma predeterminado',
-    'fields.different_from_default_language' => 'Distinto del idioma predeterminado',
     'fields.link_open_new_tab'       => 'Abrir en una pestaña nueva',
     'fields.link_url_label'          => 'URL',
     'fields.link_url_format'         => 'Usa una dirección que empiece con https:// o con / (una página del sitio). También valen #, mailto: y tel:.',
@@ -1063,6 +1066,7 @@ return [
     'api.translations.unknown_language' => 'Este idioma no está activo en el sitio, o es el idioma predeterminado.',
     'api.translations.disabled'         => 'Las traducciones están desactivadas en este sitio.',
     'api.translations.not_translatable' => 'Este grupo de opciones no tiene traducciones.',
+    'api.translations.common_field'     => 'Este campo es igual en todos los idiomas: envíalo en `fields`.',
     'api.field.not_id'                  => 'Este valor debe ser un id: un número entero mayor que cero.',
     'api.field.not_utf8'                => 'Este texto no está en UTF-8 válido.',
     'api.warning.slug_adjusted'         => 'La dirección “{requested}” ya está en uso; se guardó como “{slug}”.',

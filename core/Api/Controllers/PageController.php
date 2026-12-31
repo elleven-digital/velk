@@ -317,7 +317,7 @@ final class PageController
         if (array_key_exists('translations', $body)) {
             $result = ApiTranslations::updates(
                 $body['translations'],
-                $packs,
+                ['fields' => $packs] + ApiTranslations::stored($page),
                 array_merge($content, $seo),
                 $values ?? $existing
             );

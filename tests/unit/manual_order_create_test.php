@@ -63,7 +63,7 @@ if (!function_exists('moc_boot')) {
             'CREATE TABLE terms (
                 id INTEGER PRIMARY KEY, taxonomy TEXT, slug TEXT, name TEXT,
                 parent_id INTEGER, fields TEXT,
-                name_translations TEXT, slug_translations TEXT, fields_translations TEXT,
+                name_translations TEXT, slug_translations TEXT, fields_translations TEXT, active_translations TEXT NULL,
                 template TEXT, sort_order INTEGER NOT NULL DEFAULT 0,
                 created_at TEXT, updated_at TEXT
             )'

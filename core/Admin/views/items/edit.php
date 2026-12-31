@@ -4,7 +4,6 @@
  * @var array $typeConfig
  * @var \Velk\Models\Item|null $item
  * @var array $fieldDefs
- * @var array $translationDefs os da aba de outro idioma (sem o preço)
  * @var array $taxonomies
  * @var array $termOptions
  * @var array $itemTerms
@@ -178,58 +177,53 @@ $needsTemplateFirst = ($templateMode === 'list' && $fieldsMode === 'per_template
     <?php if ($i18nEnabled && !empty($languages)): ?>
         <?php foreach ($languages as $lang): ?>
             <div class="lang-panel" data-lang-panel="<?= e($lang->code) ?>" hidden>
-                <div class="lang-panel__note">
-                    <?= __('items.translating_note', ['lang' => $lang->label]) ?>
-                </div>
-
-                <div class="form-meta">
-                    <div class="field">
-                        <label class="field__label"><?= __('items.field_title') ?></label>
-                        <div class="field__control">
-                            <input class="input" type="text" name="title_translations[<?= e($lang->code) ?>]" value="<?= e($titleTrans[$lang->code] ?? '') ?>" placeholder="<?= e($title) ?>">
-                        </div>
-                        <p class="field__help"><?= __('items.default_value', ['value' => $title]) ?></p>
-                    </div>
-                    <div class="form-row">
-                        <div class="field">
-                            <label class="field__label"><?= __('items.field_slug') ?></label>
-                            <div class="field__control">
-                                <input class="input" type="text" name="slug_translations[<?= e($lang->code) ?>]" value="<?= e($slugTrans[$lang->code] ?? '') ?>" placeholder="<?= e($slug) ?>">
-                            </div>
-                            <?php
-                            // O endereço em que o item responde no idioma: o
-                            // slug traduzido ou, sem ele, o padrão — com a
-                            // cadeia de pais num tipo hierárquico.
-                            $cfg = \Velk\App::instance()->config;
-                            $urlHint = $item !== null && $cfg->isItemTypeHierarchical($type)
-                                ? \Velk\Models\Item::fullPath($item, $cfg, $lang->code)
-                                : '/' . trim($cfg->itemTypeSlugIn($type, $lang->code), '/') . '/' . ($item?->slugIn($lang->code) ?? '...');
-                            ?>
-                            <p class="field__help"><?= __('items.url_label') ?> <code><?= e(url($urlHint, $lang->code)) ?></code></p>
-                        </div>
-                    </div>
-                </div>
-
                 <?php
-                // Render with the translation namePrefix so input names
-                // become fields_translations[en][title]. Group/tabs
-                // organization carries over to the translation panels
-                // automatically (renderFields handles the containers).
-                $namePrefix = 'fields_translations[' . $lang->code . ']';
-                $langValues = $fieldsTrans[$lang->code] ?? [];
+                $active = $item?->hasTranslationIn($lang->code) ?? false;
+                $hasCommonFields = \Velk\FieldRenderer::commonFields([...$fieldDefs, ...$seoFields]) !== [];
+                $translationNote = '';
+                include __DIR__ . '/../layout/_translation_switch.php';
                 ?>
-                <?php if (!empty($translationDefs)): ?>
-                    <?= \Velk\FieldRenderer::renderFields($translationDefs, $langValues, $namePrefix, $item?->fields ?? []) ?>
-                <?php endif; ?>
 
-                <?php if (!empty($seoFields)): ?>
-                    <div class="form-seo">
-                        <div class="form-seo__head">
-                            <h2 class="form-seo__title"><?= __('items.seo_heading') ?> — <?= e($lang->label) ?></h2>
+                <div data-translation-on<?= $active ? '' : ' hidden' ?>>
+                    <div class="form-meta">
+                        <div class="field">
+                            <label class="field__label" for="title_<?= e($lang->code) ?>"><?= __('items.field_title') ?> <span class="field__required">*</span></label>
+                            <div class="field__control">
+                                <input class="input" type="text" name="title_translations[<?= e($lang->code) ?>]" id="title_<?= e($lang->code) ?>" value="<?= e($titleTrans[$lang->code] ?? '') ?>" data-required>
+                            </div>
+                            <p class="field__help"><?= __('items.default_value', ['value' => $title]) ?></p>
                         </div>
-                        <?= \Velk\FieldRenderer::renderFields($seoFields, $langValues, $namePrefix, $item?->fields ?? []) ?>
+                        <div class="form-row">
+                            <div class="field">
+                                <label class="field__label" for="slug_<?= e($lang->code) ?>"><?= __('items.field_slug') ?></label>
+                                <div class="field__control">
+                                    <input class="input" type="text" name="slug_translations[<?= e($lang->code) ?>]" id="slug_<?= e($lang->code) ?>" value="<?= e($slugTrans[$lang->code] ?? '') ?>">
+                                </div>
+                                <?php
+                                // O endereço em que o item responde no idioma: o
+                                // slug traduzido ou, sem ele, o padrão — com a
+                                // cadeia de pais num tipo hierárquico.
+                                $cfg = \Velk\App::instance()->config;
+                                $urlHint = $item !== null && $cfg->isItemTypeHierarchical($type)
+                                    ? \Velk\Models\Item::fullPath($item, $cfg, $lang->code)
+                                    : '/' . trim($cfg->itemTypeSlugIn($type, $lang->code), '/') . '/' . ($item?->slugIn($lang->code) ?? '...');
+                                ?>
+                                <p class="field__help"><?= __('items.url_label') ?> <code><?= e(url($urlHint, $lang->code)) ?></code></p>
+                            </div>
+                        </div>
                     </div>
-                <?php endif; ?>
+
+                    <?= \Velk\FieldRenderer::renderTranslation($fieldDefs, $fieldsTrans[$lang->code] ?? [], $lang->code, $item?->fields ?? []) ?>
+
+                    <?php if (!empty($seoFields)): ?>
+                        <div class="form-seo">
+                            <div class="form-seo__head">
+                                <h2 class="form-seo__title"><?= __('items.seo_heading') ?> — <?= e($lang->label) ?></h2>
+                            </div>
+                            <?= \Velk\FieldRenderer::renderTranslation($seoFields, $fieldsTrans[$lang->code] ?? [], $lang->code, $item?->fields ?? []) ?>
+                        </div>
+                    <?php endif; ?>
+                </div>
             </div>
         <?php endforeach; ?>
     <?php endif; ?>

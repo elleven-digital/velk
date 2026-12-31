@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Velk\Admin\Controllers;
 
 use Velk\App;
+use Velk\FieldRenderer;
+use Velk\Models\Language;
 use Velk\Request;
 use Velk\Response;
 use Velk\Services\TextRules;
@@ -205,32 +207,45 @@ abstract class Controller
     }
 
     /**
-     * Merge freshly-submitted per-language translation values into the
-     * EXISTING stored map, touching ONLY the languages present in
-     * $updates. Shared by Option/Item/Term/Page controllers so a save
-     * never wipes a language's translation just because that language's
-     * panel wasn't part of THIS particular submission (disabled at
-     * render time, or a trimmed/tampered POST missing that language's
-     * fields entirely).
+     * As traduções do envio de uma tela com abas de idioma, no formato que os
+     * serviços recebem (Services\Translations).
      *
-     * Callers build $updates by iterating the enabled languages and
-     * including ONLY the ones actually present in the POST (via
-     * array_key_exists on the relevant $request->post[...] array) —
-     * that's what distinguishes "this language's tab wasn't submitted,
-     * leave its stored value alone" from "this language's tab was
-     * submitted blank, clear it". A language absent from $updates is
-     * left byte-for-byte as it was in $existing; one present with value
-     * `null` is REMOVED from the result (the established "empty tab =
-     * untranslated, no row at all" contract — see AGENTS.md, "i18n Phase 3"
-     * section); any other value replaces that language's entry.
+     * Cada aba manda a caixa "Tradução ativa": `active_translations[<idioma>]`,
+     * 0 ou 1. Um idioma que veio sem ela fica como está no banco: a tela foi
+     * aberta antes da v3.12.0, ou o idioma não tinha aba. Os campos de uma aba
+     * inativa também vêm, escondidos; em branco não há o que guardar.
      *
-     * @param array<string,mixed> $existing
-     * @param array<string,mixed|null> $updates
-     * @return array<string,mixed>
+     * @param array<int, mixed> $defs os campos do registro
+     * @param ?string $titleKey `title` ou `name`; null nas opções, que não têm título nem slug
+     * @return array<string, array<string, mixed>>
      */
-    protected static function mergeTranslations(array $existing, array $updates): array
+    protected function postedTranslations(Request $request, array $defs, ?string $titleKey): array
     {
-        return \Velk\Services\Translations::merge($existing, $updates);
+        $columns = ['fields_translations', 'active_translations'];
+        if ($titleKey !== null) {
+            $columns = ["{$titleKey}_translations", 'slug_translations', ...$columns];
+        }
+        $updates = array_fill_keys($columns, []);
+        $defs = FieldRenderer::translatable($defs);
+        $languages = $this->app->config->isI18nEnabled() ? Language::all(onlyEnabled: true) : [];
+        foreach ($languages as $language) {
+            $tab = [];
+            foreach ($columns as $column) {
+                $tab[$column] = ((array) ($request->post[$column] ?? []))[$language->code] ?? null;
+            }
+            if ($tab['active_translations'] === null || $language->code === $this->app->config->defaultLanguage()) {
+                continue;
+            }
+            $tab['active_translations'] = $tab['active_translations'] === '1';
+            $tab['fields_translations'] = FieldRenderer::collectTranslation($defs, $tab['fields_translations']);
+            if (!$tab['active_translations'] && FieldRenderer::isBlank($defs, $tab['fields_translations'])) {
+                $tab['fields_translations'] = null;
+            }
+            foreach ($tab as $column => $value) {
+                $updates[$column][$language->code] = $value;
+            }
+        }
+        return $updates;
     }
 
     /**

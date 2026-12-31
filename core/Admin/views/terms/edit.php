@@ -118,38 +118,41 @@ $needsTemplateFirst = ($templateMode === 'list' && $fieldsMode === 'per_template
     <?php if ($i18nEnabled && !empty($languages)): ?>
         <?php foreach ($languages as $lang): ?>
             <div class="lang-panel" data-lang-panel="<?= e($lang->code) ?>" hidden>
-                <div class="lang-panel__note">
-                    <?= __('terms.translating_note', ['lang' => $lang->label]) ?>
-                </div>
+                <?php
+                $active = $term?->hasTranslationIn($lang->code) ?? false;
+                $hasCommonFields = \Velk\FieldRenderer::commonFields($fieldDefs) !== [];
+                $translationNote = __('terms.translating_note');
+                include __DIR__ . '/../layout/_translation_switch.php';
+                ?>
 
-                <div class="form-row">
-                    <div class="field" style="flex:2">
-                        <label class="field__label"><?= __('terms.field_name') ?></label>
-                        <div class="field__control">
-                            <input class="input" type="text" name="name_translations[<?= e($lang->code) ?>]" value="<?= e($nameTrans[$lang->code] ?? '') ?>" placeholder="<?= e($term?->name ?? '') ?>">
+                <div data-translation-on<?= $active ? '' : ' hidden' ?>>
+                    <div class="form-row">
+                        <div class="field" style="flex:2">
+                            <label class="field__label" for="name_<?= e($lang->code) ?>"><?= __('terms.field_name') ?> <span class="field__required">*</span></label>
+                            <div class="field__control">
+                                <input class="input" type="text" name="name_translations[<?= e($lang->code) ?>]" id="name_<?= e($lang->code) ?>" value="<?= e($nameTrans[$lang->code] ?? '') ?>" data-required>
+                            </div>
+                            <p class="field__help"><?= __('items.default_value', ['value' => $term?->name ?? '—']) ?></p>
                         </div>
-                        <p class="field__help"><?= __('items.default_value', ['value' => $term?->name ?? '—']) ?></p>
-                    </div>
-                    <div class="field" style="flex:1">
-                        <label class="field__label"><?= __('items.field_slug') ?></label>
-                        <div class="field__control">
-                            <input class="input" type="text" name="slug_translations[<?= e($lang->code) ?>]" value="<?= e($slugTrans[$lang->code] ?? '') ?>" placeholder="<?= e($term?->slug ?? '') ?>">
+                        <div class="field" style="flex:1">
+                            <label class="field__label" for="slug_<?= e($lang->code) ?>"><?= __('items.field_slug') ?></label>
+                            <div class="field__control">
+                                <input class="input" type="text" name="slug_translations[<?= e($lang->code) ?>]" id="slug_<?= e($lang->code) ?>" value="<?= e($slugTrans[$lang->code] ?? '') ?>">
+                            </div>
+                            <?php
+                            // O endereço em que o termo responde no idioma: o
+                            // slug traduzido ou, sem ele, o padrão.
+                            $cfg = \Velk\App::instance()->config;
+                            $urlHint = $term !== null && $cfg->isTaxonomyHierarchical($taxonomy)
+                                ? \Velk\Models\Term::fullPath($term, $cfg, $lang->code)
+                                : '/' . trim($cfg->taxonomySlugIn($taxonomy, $lang->code), '/') . '/' . ($term?->slugIn($lang->code) ?? '...');
+                            ?>
+                            <p class="field__help"><?= __('items.url_label') ?> <code><?= e(url($urlHint, $lang->code)) ?></code></p>
                         </div>
-                        <?php
-                        // O endereço em que o termo responde no idioma: o
-                        // slug traduzido ou, sem ele, o padrão.
-                        $cfg = \Velk\App::instance()->config;
-                        $urlHint = $term !== null && $cfg->isTaxonomyHierarchical($taxonomy)
-                            ? \Velk\Models\Term::fullPath($term, $cfg, $lang->code)
-                            : '/' . trim($cfg->taxonomySlugIn($taxonomy, $lang->code), '/') . '/' . ($term?->slugIn($lang->code) ?? '...');
-                        ?>
-                        <p class="field__help"><?= __('items.url_label') ?> <code><?= e(url($urlHint, $lang->code)) ?></code></p>
                     </div>
-                </div>
 
-                <?php if (!empty($fieldDefs)): ?>
-                    <?= \Velk\FieldRenderer::renderFields($fieldDefs, $term?->fieldsTranslations[$lang->code] ?? [], "fields_translations[{$lang->code}]", $term?->fields ?? []) ?>
-                <?php endif; ?>
+                    <?= \Velk\FieldRenderer::renderTranslation($fieldDefs, $term?->fieldsTranslations[$lang->code] ?? [], $lang->code, $term?->fields ?? []) ?>
+                </div>
             </div>
         <?php endforeach; ?>
     <?php endif; ?>

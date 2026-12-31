@@ -149,23 +149,7 @@ final class ItemService
             $payload['fields'] = (array) $data['fields'];
         }
 
-        foreach (['title_translations' => 'titleTranslations', 'slug_translations' => 'slugTranslations', 'fields_translations' => 'fieldsTranslations'] as $key => $property) {
-            if (!array_key_exists($key, $data)) {
-                continue;
-            }
-            $updates = (array) $data[$key];
-            if ($key !== 'fields_translations') {
-                $updates = TextRules::translations($key, $updates);
-            }
-            if ($key === 'slug_translations') {
-                // null remove o idioma; o resto grava o que o slugify devolver,
-                // como o painel sempre fez.
-                foreach ($updates as $code => $value) {
-                    $updates[$code] = $value === null ? null : slugify($value);
-                }
-            }
-            $payload[$key] = Translations::merge($item?->{$property} ?? [], $updates);
-        }
+        $payload += Translations::apply($item, $data, 'title');
 
         $id = $app->db->transaction(function () use ($type, $item, $payload, $terms): int {
             if ($item === null) {
@@ -192,19 +176,17 @@ final class ItemService
     /**
      * Todos os campos que o item guarda em `fields` com aquele template: os
      * do template (ou do tipo), o preço se o tipo vende e o SEO se o tipo tem
-     * página. É o conjunto que o painel coleta do formulário.
-     *
-     * `$translated`: os de uma tradução, sem o preço. Ele é um só em todos os
-     * idiomas: o checkout atende num endereço sem idioma e cobra o do padrão.
+     * página. É o conjunto que o painel coleta do formulário; os da aba de um
+     * idioma são estes, passados por FieldRenderer::translatable().
      *
      * @return list<array<string,mixed>>
      */
-    public static function fieldDefs(string $type, ?string $template, bool $translated = false): array
+    public static function fieldDefs(string $type, ?string $template): array
     {
         $config = App::instance()->config;
         $def = $config->itemType($type) ?? [];
         $defs = $config->resolveFields(TemplateResolver::fieldsFor($def, $template));
-        if (!$translated && ($def['sellable'] ?? false) === true) {
+        if (($def['sellable'] ?? false) === true) {
             $defs = array_merge($defs, $config->saleFields());
         }
         if (($def['has_page'] ?? true) !== false) {

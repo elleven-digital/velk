@@ -4,10 +4,10 @@ declare(strict_types=1);
 
 namespace Velk\Models;
 
+use Velk\ActiveTranslation;
 use Velk\App;
 use Velk\Config;
 use Velk\PathChain;
-use Velk\Richtext;
 use Velk\TranslatedSlug;
 
 final class Term
@@ -29,6 +29,8 @@ final class Term
     public array $slugTranslations = [];
     /** @var array<string, array<string, mixed>> */
     public array $fieldsTranslations = [];
+    /** @var array<string, bool> idioma => tradução ativa? (ActiveTranslation) */
+    public array $activeTranslations = [];
 
     public static function fromRow(array $row): self
     {
@@ -45,6 +47,7 @@ final class Term
         $t->nameTranslations = self::decodeJson($row['name_translations'] ?? null);
         $t->slugTranslations = self::decodeJson($row['slug_translations'] ?? null);
         $t->fieldsTranslations = self::decodeJson($row['fields_translations'] ?? null);
+        $t->activeTranslations = self::decodeJson($row['active_translations'] ?? null);
 
         return $t;
     }
@@ -205,9 +208,8 @@ final class Term
     /**
      * Valor de um campo NO IDIOMA ATIVO da requisição.
      *
-     * Delega para `fieldIn()`, que já cai no valor do idioma padrão quando
-     * não há tradução — então num site mono-idioma, ou num campo que ninguém
-     * traduz, o resultado é idêntico ao de ler `$this->fields` direto.
+     * Delega para `fieldIn()`: num site mono-idioma, ou num termo sem tradução
+     * ativa, o resultado é idêntico ao de ler `$this->fields` direto.
      *
      * Resolver o idioma AQUI é o que permite escrever um tema só com
      * objetos, sem `with_context()`. O acoplamento a `App::instance()` já é
@@ -224,43 +226,47 @@ final class Term
         return $this->nameIn(App::instance()->i18n->current());
     }
 
-    /** Name (label) in a specific language with default fallback. */
+    /** O termo existe em $language: a tradução está ativa ou é o idioma padrão. Ver Item::hasTranslationIn. */
+    public function hasTranslationIn(string $language): bool
+    {
+        return $language === App::instance()->config->defaultLanguage() || $this->isTranslatedIn($language);
+    }
+
+    private function isTranslatedIn(string $language): bool
+    {
+        return ActiveTranslation::isActive($this->activeTranslations, $language, $this->nameTranslations, $this->slugTranslations, $this->fieldsTranslations);
+    }
+
+    /** Nome em $language: o da tradução ativa, ou o padrão (também se ela não tem nome). */
     public function nameIn(string $language): string
     {
-        $value = $this->nameTranslations[$language] ?? '';
+        $value = $this->isTranslatedIn($language) ? $this->nameTranslations[$language] ?? '' : '';
         return $value !== '' ? $value : $this->name;
     }
 
+    /** Slug em $language, a mesma regra de Item::slugIn. */
     public function slugIn(string $language): string
     {
-        $value = $this->slugTranslations[$language] ?? '';
-        return $value !== '' ? $value : $this->slug;
+        return $this->hasSlugIn($language) ? $this->slugTranslations[$language] : $this->slug;
     }
 
     public function hasSlugIn(string $language): bool
     {
-        return isset($this->slugTranslations[$language]) && $this->slugTranslations[$language] !== '';
+        return ($this->slugTranslations[$language] ?? '') !== '' && $this->isTranslatedIn($language);
     }
 
+    /** Um campo em $language, pela regra de fieldsIn(); `$default` se ele não tem valor. */
     public function fieldIn(string $name, string $language, mixed $default = null): mixed
     {
-        $translated = $this->fieldsTranslations[$language][$name] ?? null;
-        // Um richtext sem nada escrito (`<p></p>`) conta como não traduzido:
-        // o painel gravava isso para toda aba de tradução em branco.
-        if ($translated !== null && $translated !== '' && !Richtext::isEmptyDocument($translated)) {
-            return $translated;
-        }
-        return $this->fields[$name] ?? $default;
+        return $this->fieldsIn($language)[$name] ?? $default;
     }
 
+    /** Os campos em $language, a mesma regra de Item::fieldsIn. */
     public function fieldsIn(string $language): array
     {
-        $translated = $this->fieldsTranslations[$language] ?? [];
-        if ($translated === []) return $this->fields;
-        // Mesma regra de fieldIn(): um richtext sem nada escrito não cobre o
-        // valor do idioma padrão.
-        $translated = array_filter($translated, static fn($value) => !Richtext::isEmptyDocument($value));
-        return array_merge($this->fields, $translated);
+        if (!$this->isTranslatedIn($language)) return $this->fields;
+        $common = App::instance()->config->commonFields('term', $this->taxonomy, $this->template);
+        return ActiveTranslation::fields($this->fields, $this->fieldsTranslations[$language] ?? [], $common);
     }
 
     public function url(): string
@@ -364,6 +370,7 @@ final class Term
             'name_translations' => !empty($data['name_translations']) ? json_encode($data['name_translations'], JSON_UNESCAPED_UNICODE) : null,
             'slug_translations' => !empty($data['slug_translations']) ? json_encode($data['slug_translations'], JSON_UNESCAPED_UNICODE) : null,
             'fields_translations' => !empty($data['fields_translations']) ? json_encode($data['fields_translations'], JSON_UNESCAPED_UNICODE) : null,
+            'active_translations' => !empty($data['active_translations']) ? json_encode($data['active_translations'], JSON_UNESCAPED_UNICODE) : null,
             'template' => $data['template'] ?? null,
             // Ver o comentário equivalente em Item::create — sem repassar,
             // um termo novo criado após a semeadura ficaria travado no
@@ -382,20 +389,10 @@ final class Term
         if (array_key_exists('fields', $data)) $update['fields'] = json_encode($data['fields'], JSON_UNESCAPED_UNICODE);
         if (array_key_exists('template', $data)) $update['template'] = $data['template'];
 
-        if (array_key_exists('name_translations', $data)) {
-            $update['name_translations'] = $data['name_translations'] === []
-                ? null
-                : json_encode($data['name_translations'], JSON_UNESCAPED_UNICODE);
-        }
-        if (array_key_exists('slug_translations', $data)) {
-            $update['slug_translations'] = $data['slug_translations'] === []
-                ? null
-                : json_encode($data['slug_translations'], JSON_UNESCAPED_UNICODE);
-        }
-        if (array_key_exists('fields_translations', $data)) {
-            $update['fields_translations'] = $data['fields_translations'] === []
-                ? null
-                : json_encode($data['fields_translations'], JSON_UNESCAPED_UNICODE);
+        foreach (['name_translations', 'slug_translations', 'fields_translations', 'active_translations'] as $column) {
+            if (array_key_exists($column, $data)) {
+                $update[$column] = $data[$column] === [] ? null : json_encode($data[$column], JSON_UNESCAPED_UNICODE);
+            }
         }
 
         if ($update !== []) {

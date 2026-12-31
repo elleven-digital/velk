@@ -61,11 +61,16 @@ $translations = $translations ?? [];
     <?php if ($i18nEnabled && !empty($languages)): ?>
         <?php foreach ($languages as $lang): ?>
             <div class="lang-panel" data-lang-panel="<?= e($lang->code) ?>" hidden>
-                <div class="lang-panel__note">
-                    <?= __('options.translating_note', ['lang' => $lang->label]) ?>
-                </div>
+                <?php
+                $active = \Velk\Models\Option::hasTranslationIn($key, $lang->code);
+                $hasCommonFields = \Velk\FieldRenderer::commonFields($fieldDefs) !== [];
+                $translationNote = '';
+                include __DIR__ . '/../layout/_translation_switch.php';
+                ?>
 
-                <?= \Velk\FieldRenderer::renderFields($fieldDefs, $translations[$lang->code] ?? [], 'fields_translations[' . $lang->code . ']', $values) ?>
+                <div data-translation-on<?= $active ? '' : ' hidden' ?>>
+                    <?= \Velk\FieldRenderer::renderTranslation($fieldDefs, $translations[$lang->code] ?? [], $lang->code, $values) ?>
+                </div>
             </div>
         <?php endforeach; ?>
     <?php endif; ?>

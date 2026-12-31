@@ -96,13 +96,13 @@ if (!function_exists('sib_boot')) {
         $pdo->{$define}('JSON_UNQUOTE', $unquote, 1);
         $pdo->exec("CREATE TABLE items (id INTEGER PRIMARY KEY, type TEXT, slug TEXT, parent_id INTEGER NULL, title TEXT,
             template TEXT NULL, status TEXT, fields TEXT, published_at TEXT NULL, created_at TEXT, updated_at TEXT,
-            title_translations TEXT NULL, slug_translations TEXT NULL, fields_translations TEXT NULL, sort_order INTEGER DEFAULT 0)");
+            title_translations TEXT NULL, slug_translations TEXT NULL, fields_translations TEXT NULL, active_translations TEXT NULL, sort_order INTEGER DEFAULT 0)");
         $pdo->exec("CREATE TABLE terms (id INTEGER PRIMARY KEY, taxonomy TEXT, slug TEXT, template TEXT NULL, name TEXT,
             parent_id INTEGER NULL, fields TEXT, name_translations TEXT NULL, slug_translations TEXT NULL,
-            fields_translations TEXT NULL, sort_order INTEGER DEFAULT 0)");
+            fields_translations TEXT NULL, active_translations TEXT NULL, sort_order INTEGER DEFAULT 0)");
         $pdo->exec("CREATE TABLE pages (id INTEGER PRIMARY KEY, page_key TEXT, title TEXT, fields TEXT, template TEXT NULL,
             slug TEXT NULL, parent_key TEXT NULL, updated_at TEXT NULL, title_translations TEXT NULL,
-            slug_translations TEXT NULL, fields_translations TEXT NULL)");
+            slug_translations TEXT NULL, fields_translations TEXT NULL, active_translations TEXT NULL)");
         $pdo->exec("CREATE TABLE item_term (item_id INTEGER, term_id INTEGER, sort_order INTEGER DEFAULT 0)");
         $pdo->exec("CREATE TABLE languages (code TEXT PRIMARY KEY, label TEXT, url_prefix TEXT NULL, sort_order INTEGER,
             enabled INTEGER, created_at TEXT)");

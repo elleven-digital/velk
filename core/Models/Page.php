@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace Velk\Models;
 
+use Velk\ActiveTranslation;
 use Velk\App;
 use Velk\Config;
-use Velk\Richtext;
 use Velk\TranslatedSlug;
 
 final class Page
@@ -36,6 +36,8 @@ final class Page
     public array $slugTranslations = [];
     /** @var array<string, array<string, mixed>> */
     public array $fieldsTranslations = [];
+    /** @var array<string, bool> idioma => tradução ativa? (ActiveTranslation) */
+    public array $activeTranslations = [];
 
     public static function fromRow(array $row): self
     {
@@ -52,6 +54,7 @@ final class Page
         $p->titleTranslations  = self::decodeJsonArray($row['title_translations'] ?? null);
         $p->slugTranslations   = self::decodeJsonArray($row['slug_translations'] ?? null);
         $p->fieldsTranslations = self::decodeJsonArray($row['fields_translations'] ?? null);
+        $p->activeTranslations = self::decodeJsonArray($row['active_translations'] ?? null);
 
         return $p;
     }
@@ -86,7 +89,7 @@ final class Page
         $db = App::instance()->db;
         return $db->remember('pages', static function () use ($db): array {
             $pages = [];
-            $rows = $db->fetchAll('SELECT id, page_key, title, template, slug, parent_key, updated_at, slug_translations FROM pages');
+            $rows = $db->fetchAll('SELECT id, page_key, title, template, slug, parent_key, updated_at, slug_translations, active_translations FROM pages');
             foreach ($rows as $row) {
                 $pages[mb_strtolower((string) $row['page_key'])] = self::fromRow($row);
             }
@@ -358,8 +361,8 @@ final class Page
     /**
      * As páginas que respondem por $slug em $language (não-padrão), em dois
      * grupos: [as que têm esse slug traduzido, as que têm esse slug padrão e
-     * nenhum slug traduzido no idioma]. O primeiro grupo ganha um conflito
-     * — mesma regra de TranslatedSlug.
+     * nenhum slug traduzido em uso no idioma]. O primeiro grupo ganha um
+     * conflito — mesma regra de TranslatedSlug.
      *
      * @return array{0: list<self>, 1: list<self>}
      */
@@ -369,11 +372,11 @@ final class Page
         $path = '$."' . $language . '"';
         $translated = $db->fetchAll(
             'SELECT * FROM pages WHERE JSON_UNQUOTE(JSON_EXTRACT(slug_translations, ?)) = ? AND NOT ' . TranslatedSlug::UNTRANSLATED,
-            [$path, $slug, $path]
+            [$path, $slug, $path, $path]
         );
         $untranslated = $db->fetchAll(
             'SELECT * FROM pages WHERE slug = ? AND ' . TranslatedSlug::UNTRANSLATED,
-            [$slug, $path]
+            [$slug, $path, $path]
         );
         return [
             array_map(fn($r) => self::fromRow($r), $translated),
@@ -381,44 +384,47 @@ final class Page
         ];
     }
 
+    /** A página existe em $language: a tradução está ativa ou é o idioma padrão. Ver Item::hasTranslationIn. */
+    public function hasTranslationIn(string $language): bool
+    {
+        return $language === App::instance()->config->defaultLanguage() || $this->isTranslatedIn($language);
+    }
+
+    private function isTranslatedIn(string $language): bool
+    {
+        return ActiveTranslation::isActive($this->activeTranslations, $language, $this->titleTranslations, $this->slugTranslations, $this->fieldsTranslations);
+    }
+
     /**
-     * Translated slug for this page in the given language. Returns
-     * null when the page has no slug_translations or no entry for
-     * that specific language — the page then answers at its
-     * default-language slug in that language.
+     * O slug traduzido em uso em $language. null quando a página não tem um
+     * naquele idioma, ou quando a tradução está inativa: ela então atende
+     * pelo slug do idioma padrão.
      */
     public function slugTranslationFor(string $language): ?string
     {
         $value = $this->slugTranslations[$language] ?? null;
-        return is_string($value) && $value !== '' ? $value : null;
+        return is_string($value) && $value !== '' && $this->isTranslatedIn($language) ? $value : null;
     }
 
-    /** Title for a specific language, with default-language fallback. */
+    /** Título em $language: o da tradução ativa, ou o padrão (também se ela não tem título). */
     public function titleIn(string $language): string
     {
-        $value = $this->titleTranslations[$language] ?? '';
+        $value = $this->isTranslatedIn($language) ? $this->titleTranslations[$language] ?? '' : '';
         return $value !== '' ? $value : $this->title;
     }
 
+    /** Um campo em $language, pela regra de fieldsIn(); `$default` se ele não tem valor. */
     public function fieldIn(string $name, string $language, mixed $default = null): mixed
     {
-        $translated = $this->fieldsTranslations[$language][$name] ?? null;
-        // Um richtext sem nada escrito (`<p></p>`) conta como não traduzido:
-        // o painel gravava isso para toda aba de tradução em branco.
-        if ($translated !== null && $translated !== '' && !Richtext::isEmptyDocument($translated)) {
-            return $translated;
-        }
-        return $this->fields[$name] ?? $default;
+        return $this->fieldsIn($language)[$name] ?? $default;
     }
 
+    /** Os campos em $language, a mesma regra de Item::fieldsIn. */
     public function fieldsIn(string $language): array
     {
-        $translated = $this->fieldsTranslations[$language] ?? [];
-        if ($translated === []) return $this->fields;
-        // Mesma regra de fieldIn(): um richtext sem nada escrito não cobre o
-        // valor do idioma padrão.
-        $translated = array_filter($translated, static fn($value) => !Richtext::isEmptyDocument($value));
-        return array_merge($this->fields, $translated);
+        if (!$this->isTranslatedIn($language)) return $this->fields;
+        $common = App::instance()->config->commonFields('page', $this->key, $this->template);
+        return ActiveTranslation::fields($this->fields, $this->fieldsTranslations[$language] ?? [], $common);
     }
 
     /**
@@ -570,9 +576,8 @@ final class Page
     /**
      * Valor de um campo NO IDIOMA ATIVO da requisição.
      *
-     * Delega para `fieldIn()`, que já cai no valor do idioma padrão quando
-     * não há tradução — então num site mono-idioma, ou num campo que ninguém
-     * traduz, o resultado é idêntico ao de ler `$this->fields` direto.
+     * Delega para `fieldIn()`: num site mono-idioma, ou numa página sem
+     * tradução ativa, o resultado é idêntico ao de ler `$this->fields` direto.
      *
      * Resolver o idioma AQUI é o que permite escrever um tema só com
      * objetos, sem `with_context()`. O acoplamento a `App::instance()` já é
@@ -685,9 +690,9 @@ final class Page
      * identity, so renaming the slug does not touch it (nor the admin URL).
      *
      * Optional i18n keys passed in $extra: title_translations,
-     * slug_translations, fields_translations — each a map keyed by
-     * language code. Pass null/empty to leave existing translations
-     * untouched, [] to clear.
+     * slug_translations, fields_translations, active_translations — each a
+     * map keyed by language code. Leave a key out to keep what is stored,
+     * [] to clear it.
      */
     public function saveCustom(string $title, string $slug, string $templateKey, array $fields, ?string $parentKey = null, array $extra = []): self
     {
@@ -712,15 +717,14 @@ final class Page
      * the default-language data. Used by the JSON-page editor (where
      * title/url stay in site.json) to save admin-edited translations.
      */
-    public function saveTranslations(array $titleTranslations, array $slugTranslations, array $fieldsTranslations): void
+    public function saveTranslations(array $titleTranslations, array $slugTranslations, array $fieldsTranslations, ?array $activeTranslations = null): void
     {
         $update = [];
         self::applyTranslationKeys($update, [
             'title_translations'  => $titleTranslations,
             'slug_translations'   => $slugTranslations,
             'fields_translations' => $fieldsTranslations,
-        ]);
-        if ($update === []) return;
+        ] + ($activeTranslations === null ? [] : ['active_translations' => $activeTranslations]));
         App::instance()->db->update('pages', $update, ['id' => $this->id]);
     }
 
@@ -731,7 +735,7 @@ final class Page
      */
     private static function applyTranslationKeys(array &$update, array $source): void
     {
-        foreach (['title_translations', 'slug_translations', 'fields_translations'] as $key) {
+        foreach (['title_translations', 'slug_translations', 'fields_translations', 'active_translations'] as $key) {
             if (!array_key_exists($key, $source)) continue;
             $value = $source[$key];
             $update[$key] = $value === [] ? null : json_encode($value, JSON_UNESCAPED_UNICODE);

@@ -168,9 +168,9 @@ if (!function_exists('option')) {
 if (!function_exists('options')) {
     /**
      * Get the full values array for an options page key, in the active
-     * language — each field falls back to the default language when it has
-     * no translation, exactly like option(). Useful when you want to iterate
-     * all fields:
+     * language, by the same rule as option(): the whole translation when it
+     * is active (its blank fields included), the default language otherwise.
+     * Useful when you want to iterate all fields:
      *
      *   foreach (options('footer') as $name => $value) { ... }
      */
@@ -822,10 +822,9 @@ if (!function_exists('field')) {
      * Get a custom field value from the current template context.
      * Pass an explicit context to override the inferred one.
      *
-     * i18n-aware: when the active language differs from default and
-     * the record has a translation for the field, the translated
-     * value is returned. Falls back to the default-language value
-     * when no translation exists.
+     * i18n-aware: in a language where the record's translation is active,
+     * the value comes from the translation, blank included; otherwise from
+     * the default language (Velk\ActiveTranslation).
      */
     function field(string $name, mixed $default = null, ?TemplateContext $context = null): mixed
     {
@@ -848,7 +847,7 @@ if (!function_exists('field')) {
             return $default;
         }
 
-        // i18n + non-default: prefer fieldIn() which handles fallback.
+        // i18n + non-default: prefer fieldIn(), which knows the translation.
         // All translatable models (Item, Term, Page) implement it.
         if (is_object($record) && method_exists($record, 'fieldIn')) {
             $value = $record->fieldIn($name, $app->i18n->current());
@@ -866,8 +865,8 @@ if (!function_exists('field')) {
 if (!function_exists('the_title')) {
     /**
      * Title for the current record. i18n-aware: prefers titleIn() /
-     * nameIn() (per-language with fallback) over the raw title / name
-     * properties. Items/Pages have `titleIn`, Terms have `nameIn`.
+     * nameIn() (the active translation's, or the default) over the raw
+     * title / name properties. Items/Pages have `titleIn`, Terms `nameIn`.
      */
     function the_title(?TemplateContext $context = null): string
     {

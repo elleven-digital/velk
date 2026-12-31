@@ -49,11 +49,11 @@ test('variantes: a imagem escolhida numa tradução também ganha as suas, ao sa
     }
     $made = static fn(int $id): bool => is_file("{$uploads}/_variants/card/{$id}.jpg");
 
-    ItemService::save('post', null, ['title' => 'A', 'fields' => ['foto' => 1], 'fields_translations' => ['en' => ['foto' => 2], 'es' => null]]);
+    ItemService::save('post', null, ['title' => 'A', 'fields' => ['foto' => 1], 'title_translations' => ['en' => 'A'], 'fields_translations' => ['en' => ['foto' => 2], 'es' => null]]);
     check($made(1) && $made(2), 'item');
-    TermService::save('categoria', null, ['name' => 'A', 'fields_translations' => ['en' => ['foto' => 3]]]);
+    TermService::save('categoria', null, ['name' => 'A', 'name_translations' => ['en' => 'A'], 'fields_translations' => ['en' => ['foto' => 3]]]);
     check($made(3), 'termo, só com a tradução');
-    PageService::updateJson('sobre', $values['pages']['sobre'], ['fields' => ['foto' => 4], 'fields_translations' => ['en' => ['foto' => 5]]]);
+    PageService::updateJson('sobre', $values['pages']['sobre'], ['fields' => ['foto' => 4], 'title_translations' => ['en' => 'About'], 'fields_translations' => ['en' => ['foto' => 5]]]);
     check($made(4) && $made(5), 'página');
     check(!$made(6), 'quem ninguém escolheu fica como está');
 });

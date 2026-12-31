@@ -162,7 +162,7 @@ final class TermController
         if ($templateOk && array_key_exists('translations', $body)) {
             $result = ApiTranslations::updates(
                 $body['translations'],
-                $packs,
+                ['fields' => $packs] + ApiTranslations::stored($term),
                 $defs,
                 $values ?? $existing,
                 'name'

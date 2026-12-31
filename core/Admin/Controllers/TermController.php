@@ -119,48 +119,8 @@ final class TermController extends Controller
                 return Response::redirect(admin_url("taxonomies/{$taxonomy}/{$term->id}"));
             }
 
-            $fieldValues = FieldRenderer::collect($fieldDefs, $request->post['fields'] ?? []);
-            $data['fields'] = $fieldValues;
-
-            // i18n Phase 3 — per-language updates, only for languages actually
-            // PRESENT in the POST: a language whose panel wasn't submitted
-            // (disabled at render time, or a trimmed/tampered form) keeps its
-            // stored translation. The service merges these updates over the
-            // term's current maps.
-            if ($this->app->config->isI18nEnabled()) {
-                $defaultLang = $this->app->config->defaultLanguage();
-                $nameUpdates = [];
-                $slugUpdates = [];
-                $fieldsUpdates = [];
-
-                $postedNames  = (array) ($request->post['name_translations'] ?? []);
-                $postedSlugs  = (array) ($request->post['slug_translations'] ?? []);
-                $postedFields = (array) ($request->post['fields_translations'] ?? []);
-
-                foreach (\Velk\Models\Language::all(onlyEnabled: true) as $lang) {
-                    if ($lang->code === $defaultLang) continue;
-
-                    if (array_key_exists($lang->code, $postedNames)) {
-                        $n = trim((string) $postedNames[$lang->code]);
-                        $nameUpdates[$lang->code] = $n !== '' ? $n : null;
-                    }
-
-                    if (array_key_exists($lang->code, $postedSlugs)) {
-                        $s = trim((string) $postedSlugs[$lang->code]);
-                        $slugUpdates[$lang->code] = $s !== '' ? $s : null;
-                    }
-
-                    if (array_key_exists($lang->code, $postedFields)) {
-                        // Only writes what the translator actually changed.
-                        $f = FieldRenderer::collectTranslation($fieldDefs, $postedFields[$lang->code], $fieldValues);
-                        $fieldsUpdates[$lang->code] = $f !== [] ? $f : null;
-                    }
-                }
-
-                $data['name_translations'] = $nameUpdates;
-                $data['slug_translations'] = $slugUpdates;
-                $data['fields_translations'] = $fieldsUpdates;
-            }
+            $data['fields'] = FieldRenderer::collect($fieldDefs, $request->post['fields'] ?? []);
+            $data += $this->postedTranslations($request, $fieldDefs, 'name');
 
             try {
                 $result = TermService::save($taxonomy, $term, $data);

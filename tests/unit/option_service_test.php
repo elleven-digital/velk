@@ -30,7 +30,7 @@ function ops_boot(bool $translatable = true, bool $i18n = true): App
     $site['options'] = ['footer' => $group];
     $prop->setValue($app->config, $site);
 
-    $app->db->query('CREATE TABLE settings (setting_key TEXT PRIMARY KEY, value TEXT, value_translations TEXT NULL, updated_at TEXT NULL)');
+    $app->db->query('CREATE TABLE settings (setting_key TEXT PRIMARY KEY, value TEXT, value_translations TEXT NULL, active_translations TEXT NULL, updated_at TEXT NULL)');
     Option::flushCache();
     return $app;
 }

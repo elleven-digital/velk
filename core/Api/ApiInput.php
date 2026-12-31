@@ -234,7 +234,7 @@ final class ApiInput
     public static function translationData(array $result, string $titleKey = 'title'): array
     {
         $data = [];
-        foreach (['title' => "{$titleKey}_translations", 'slug' => 'slug_translations', 'fields' => 'fields_translations'] as $from => $to) {
+        foreach (['title' => "{$titleKey}_translations", 'slug' => 'slug_translations', 'fields' => 'fields_translations', 'active' => 'active_translations'] as $from => $to) {
             if ($result[$from] !== []) {
                 $data[$to] = $result[$from];
             }

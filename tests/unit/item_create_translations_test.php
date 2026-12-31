@@ -47,7 +47,7 @@ if (!function_exists('ict_boot')) {
             'CREATE TABLE items (
                 id INTEGER PRIMARY KEY, type TEXT, slug TEXT, parent_id INTEGER,
                 title TEXT, title_translations TEXT, slug_translations TEXT,
-                template TEXT, status TEXT, fields TEXT, fields_translations TEXT,
+                template TEXT, status TEXT, fields TEXT, fields_translations TEXT, active_translations TEXT NULL,
                 sort_order INTEGER NOT NULL DEFAULT 0,
                 published_at TEXT, created_at TEXT, updated_at TEXT
             )'

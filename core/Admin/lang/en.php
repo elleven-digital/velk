@@ -189,7 +189,6 @@ return [
     'items.seo_meta_description_help'  => 'Short summary (up to ~160 characters) used in search results and share previews.',
     'items.seo_og_image_label'         => 'Share image',
     'items.seo_og_image_help'          => 'Shown when the link is shared on social networks and WhatsApp. Recommended: 1200×630.',
-    'items.translating_note'         => "Translating to <strong>{lang}</strong>. Blank fields use the default language's value.",
     'items.default_value'            => 'Default: {value}',
     'items.url_label'                => 'URL:',
     'items.save_draft'               => 'Save draft',
@@ -234,7 +233,6 @@ return [
     'pages.no_custom_fields_template'  => "The selected template doesn't declare custom fields.",
     'pages.no_custom_fields_json'      => "This page doesn't have custom fields in <code>site.json</code>.",
     'pages.seo_help'                   => 'How this page appears in search results, browser tabs, and shared previews.',
-    'pages.translating_note'           => 'Translating to <strong>{lang}</strong>.',
     'pages.translating_note_json_hint' => 'Title and URL for this page come from <code>site.json</code> in the default language — here you only edit the translations.',
     'pages.field_slug'                 => 'Slug (URL)',
     'pages.updated_at'                 => 'Last updated: {date}',
@@ -296,7 +294,7 @@ return [
     'terms.field_name'       => 'Name',
     'terms.field_parent'     => 'Parent term',
     'terms.parent_none'      => '— no parent —',
-    'terms.translating_note' => 'Translating to <strong>{lang}</strong>. Parent term is shared across languages.',
+    'terms.translating_note' => 'Parent term is shared across languages.',
 
     'terms.error_taxonomy_not_found' => "Taxonomy '{taxonomy}' not found.",
     'terms.error_term_not_found'     => 'Term not found.',
@@ -311,6 +309,14 @@ return [
     'terms.error_invalid_parent'     => 'Invalid parent term — it must be a term from the same taxonomy.',
     'terms.error_self_parent'        => 'A term cannot be its own parent.',
     'terms.error_parent_cycle'       => 'The parent term cannot be a descendant of itself (this would create a cycle).',
+
+    // traduções (o topo das abas de idioma)
+    'translation.active'                => 'Translation active',
+    'translation.uses_tab'              => 'The site in {lang} uses only what is in this tab.',
+    'translation.uses_default'          => 'The site in {lang} uses the {default} content.',
+    'translation.common_fields'         => 'Fields that are the same in every language are in the {default} tab.',
+    'translation.error_title_required' => 'The {lang} translation is active and needs a title.',
+    'translation.error_name_required'  => 'The {lang} translation is active and needs a name.',
 
     // media
     'media.title'                       => 'Media',
@@ -624,7 +630,6 @@ return [
     // options
     'options.subtitle_fallback' => 'Site options · <code>options.{key}</code>',
     'options.no_fields'         => 'This options page has no fields defined in <code>site.json</code>.',
-    'options.translating_note'  => "Translating to <strong>{lang}</strong>. Blank fields use the default's value.",
     'options.save_button'       => 'Save options',
 
     'options.error_not_found' => "Options page '{key}' not defined.",
@@ -917,8 +922,6 @@ return [
     'fields.gallery_empty'           => 'No images yet. Click "Add images" to get started.',
     'fields.gallery_add'             => 'Add images',
     'fields.boolean_yes'             => 'Yes',
-    'fields.same_as_default_language' => 'Same as the default language',
-    'fields.different_from_default_language' => 'Different from the default language',
     'fields.link_open_new_tab'       => 'Open in new tab',
     'fields.link_url_label'          => 'URL',
     'fields.link_url_format'         => 'Use an address starting with https:// or with / (a page of this site). #, mailto: and tel: work too.',
@@ -1063,6 +1066,7 @@ return [
     'api.translations.unknown_language' => 'This language is not enabled on the site, or it is the default language.',
     'api.translations.disabled'         => 'Translations are turned off on this site.',
     'api.translations.not_translatable' => 'This option group has no translations.',
+    'api.translations.common_field'     => 'This field is the same in every language: send it in `fields`.',
     'api.field.not_id'                  => 'This value must be an id: a whole number greater than zero.',
     'api.field.not_utf8'                => 'This text is not valid UTF-8.',
     'api.warning.slug_adjusted'         => 'The address “{requested}” is already in use; it was saved as “{slug}”.',

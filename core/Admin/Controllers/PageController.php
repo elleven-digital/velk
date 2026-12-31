@@ -82,21 +82,16 @@ final class PageController extends Controller
             // A regra de gravação mora no PageService (o mesmo da API): aqui
             // o POST vira `$data` e o erro vira o flash de sempre.
             $allDefs = array_merge($fieldDefs, $seoFields);
-            $values = FieldRenderer::collect($allDefs, $request->post['fields'] ?? []);
-            $data = ['fields' => $values];
-
-            // i18n Phase 3 — JSON pages have title/url from site.json, but
-            // translations live in DB (all translations admin-managed, never
-            // in JSON).
-            if ($this->app->config->isI18nEnabled()) {
-                $data += $this->collectPageTranslationUpdates($request, $allDefs, $values);
-            }
+            // O título e o endereço de uma página do site.json vêm de lá; as
+            // traduções, todas, do banco.
+            $data = ['fields' => FieldRenderer::collect($allDefs, $request->post['fields'] ?? [])]
+                + $this->postedTranslations($request, $allDefs, 'title');
 
             try {
                 $result = PageService::updateJson($key, $config, $data);
             } catch (ValidationException $e) {
                 $this->app->session->flash('error', $e->getMessage());
-                return Response::redirect(admin_url('pages'));
+                return Response::redirect(admin_url(isset($e->errors['key']) ? 'pages' : 'pages/' . $key));
             }
 
             $this->app->session->flash('success', __('pages.flash_updated'));
@@ -157,11 +152,9 @@ final class PageController extends Controller
                 $this->app->config->resolveFields((array) ($newTpl['fields'] ?? [])),
                 $seoFields
             );
-            $fieldValues = FieldRenderer::collect($allDefs, $request->post['fields'] ?? []);
-            $data = $values + ['fields' => $fieldValues];
-            if ($this->app->config->isI18nEnabled()) {
-                $data += $this->collectPageTranslationUpdates($request, $allDefs, $fieldValues);
-            }
+            $data = $values
+                + ['fields' => FieldRenderer::collect($allDefs, $request->post['fields'] ?? [])]
+                + $this->postedTranslations($request, $allDefs, 'title');
 
             try {
                 $result = PageService::updateCustom($page, $data);
@@ -172,6 +165,12 @@ final class PageController extends Controller
                 return Response::redirect(admin_url('pages/' . $page->key));
             } catch (ValidationException $e) {
                 $errors = $e->errors;
+                // O que não é destes campos (uma tradução ativa sem título)
+                // não tem lugar na tela: vai para o topo.
+                $elsewhere = array_diff_key($errors, $values);
+                if ($elsewhere !== []) {
+                    $this->view->share('flash_error', reset($elsewhere));
+                }
             }
         }
 
@@ -203,64 +202,6 @@ final class PageController extends Controller
                 ? \Velk\Models\Language::all(onlyEnabled: true)
                 : [],
         ]);
-    }
-
-    /**
-     * Collect the per-language title/slug/fields updates from the POST.
-     * Shared by editJsonPage and editCustomPage so the translation-input
-     * handling is in one place. Returns the `*_translations` keys PageService
-     * takes; the service merges them over the stored translations.
-     *
-     * MERGE, not replace: only languages actually PRESENT in the POST
-     * (array_key_exists on each *_translations[lang] input, not just
-     * non-empty) are touched — a language whose panel wasn't submitted
-     * (disabled at render time, or a trimmed/tampered form) keeps its
-     * existing stored translation instead of being silently wiped. A
-     * present-but-empty one is null = remove that language.
-     *
-     * $defaultValues is the default-language collect() output — needed so
-     * translationOverrides can drop no-op booleans (and empty media) that
-     * would otherwise shadow the default on read.
-     *
-     * @param array<string,mixed> $defaultValues
-     * @return array{title_translations: array<string,?string>, slug_translations: array<string,?string>, fields_translations: array<string,?array<string,mixed>>}
-     */
-    private function collectPageTranslationUpdates(Request $request, array $fieldDefs, array $defaultValues): array
-    {
-        $defaultLang = $this->app->config->defaultLanguage();
-        $titleUpdates = [];
-        $slugUpdates = [];
-        $fieldsUpdates = [];
-
-        $postedTitles = (array) ($request->post['title_translations'] ?? []);
-        $postedSlugs  = (array) ($request->post['slug_translations'] ?? []);
-        $postedFields = (array) ($request->post['fields_translations'] ?? []);
-
-        foreach (\Velk\Models\Language::all(onlyEnabled: true) as $lang) {
-            if ($lang->code === $defaultLang) continue;
-
-            if (array_key_exists($lang->code, $postedTitles)) {
-                $t = trim((string) $postedTitles[$lang->code]);
-                $titleUpdates[$lang->code] = $t !== '' ? $t : null;
-            }
-
-            if (array_key_exists($lang->code, $postedSlugs)) {
-                $s = trim((string) $postedSlugs[$lang->code]);
-                $slugUpdates[$lang->code] = $s !== '' ? $s : null;
-            }
-
-            if (array_key_exists($lang->code, $postedFields)) {
-                // Only writes what was actually translated.
-                $f = FieldRenderer::collectTranslation($fieldDefs, $postedFields[$lang->code], $defaultValues);
-                $fieldsUpdates[$lang->code] = $f !== [] ? $f : null;
-            }
-        }
-
-        return [
-            'title_translations' => $titleUpdates,
-            'slug_translations' => $slugUpdates,
-            'fields_translations' => $fieldsUpdates,
-        ];
     }
 
     public function create(Request $request): Response

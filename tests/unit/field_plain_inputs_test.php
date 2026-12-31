@@ -48,24 +48,18 @@ test('obrigatório: texto longo e lista de opções também são exigidos, como 
         check_same($expected, str_contains(fpi_tag($html, "fields[{$name}]"), ' required'), $name);
     }
     $translation = FR::renderFields($defs, [], 'fields_translations[en]');
-    check(!str_contains($translation, ' required'), 'tradução é opcional');
+    check(!str_contains($translation, ' required'), 'na aba de um idioma, quem exige é o admin.js');
 });
 
-test('obrigatório e condicional: só o campo de um controle só passa a exigir ao aparecer', function () {
+test('obrigatório: só o campo de um controle só leva a marca do admin.js', function () {
     $app = sib_boot();
     $app->adminI18n = new \Velk\Admin\I18n(dirname(__DIR__, 2) . '/core/Admin/lang', 'en', 'en');
-    // O painel põe `required` em todo controle do campo marcado: num
-    // repetidor exigiria os opcionais, num sim/não exigiria o sim, e no
-    // texto rico travaria o salvar num campo que ninguém vê.
-    $condition = ['field' => 'liga', 'equals' => true];
-    $marked = static function (string $type) use ($condition): bool {
-        $html = FR::renderFields([
-            ['name' => 'liga', 'type' => 'boolean'],
-            ['name' => 'x', 'type' => $type, 'required' => true, 'show_if' => $condition, 'item_type' => 'post',
-             'fields' => [['name' => 'y', 'type' => 'text']], 'layouts' => ['l' => ['label' => 'L', 'fields' => []]]],
-        ], ['liga' => true]);
-        return str_contains($html, 'data-required-when-visible="1"');
-    };
+    // Num repetidor ela exigiria os campos opcionais das linhas, num sim/não
+    // exigiria o sim, e no texto rico travaria o salvar num campo que ninguém vê.
+    $marked = static fn(string $type): bool => str_contains(FR::renderFields([
+        ['name' => 'x', 'type' => $type, 'required' => true, 'item_type' => 'post',
+         'fields' => [['name' => 'y', 'type' => 'text']], 'layouts' => ['l' => ['label' => 'L', 'fields' => []]]],
+    ], []), 'data-required');
     foreach (['text', 'email', 'url', 'tel', 'number', 'date', 'textarea', 'select'] as $type) {
         check($marked($type), $type);
     }

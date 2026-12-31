@@ -85,14 +85,14 @@ test('escondido perde o required; visível recupera', function () {
     // O ponto: `required` invisível trava o submit sem nada na tela.
     $off = FR::renderFields(si_defs(), ['tem_cta' => false]);
     check(preg_match('/data-show-if=[^>]*hidden/', $off) === 1, 'deveria vir hidden');
-    check(preg_match('/name="fields\[url\]"[^>]*required/', $off) !== 1, 'não pode ficar required escondido');
+    check(preg_match('/name="fields\[url\]"[^>]* required/', $off) !== 1, 'não pode ficar required escondido');
 
     $on = FR::renderFields(si_defs(), ['tem_cta' => true]);
     check(preg_match('/data-show-if=[^>]*hidden/', $on) !== 1, 'não deveria vir hidden');
-    check(preg_match('/name="fields\[url\]"[^>]*required/', $on) === 1, 'deveria voltar required');
+    check(preg_match('/name="fields\[url\]"[^>]* required/', $on) === 1, 'deveria voltar required');
 
     // E o JS precisa saber que era obrigatório, pra devolver ao reaparecer.
-    check(str_contains($off, 'data-required-when-visible="1"'), 'faltou a marca pro JS');
+    check(preg_match('/name="fields\[url\]"[^>]* data-required/', $off) === 1, 'faltou a marca pro JS');
 });
 
 test('a condição viaja pro JS no atributo', function () {

@@ -118,23 +118,7 @@ final class TermService
             $payload['fields'] = (array) $data['fields'];
         }
 
-        foreach (['name_translations' => 'nameTranslations', 'slug_translations' => 'slugTranslations', 'fields_translations' => 'fieldsTranslations'] as $key => $property) {
-            if (!array_key_exists($key, $data)) {
-                continue;
-            }
-            $updates = (array) $data[$key];
-            if ($key !== 'fields_translations') {
-                $updates = TextRules::translations($key, $updates);
-            }
-            if ($key === 'slug_translations') {
-                // null remove o idioma; o resto grava o que o slugify devolver,
-                // como o painel sempre fez.
-                foreach ($updates as $code => $value) {
-                    $updates[$code] = $value === null ? null : slugify($value);
-                }
-            }
-            $payload[$key] = Translations::merge($term?->{$property} ?? [], $updates);
-        }
+        $payload += Translations::apply($term, $data, 'name');
 
         $id = $app->db->transaction(function () use ($taxonomy, $term, $payload): int {
             if ($term === null) {

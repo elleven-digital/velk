@@ -37,26 +37,8 @@ final class OptionController extends Controller
             if ($csrf !== null) return $csrf;
 
             $newValues = FieldRenderer::collect($fieldDefs, $request->post['fields'] ?? []);
-
-            // i18n Phase 3 — collect per-language translation bundles.
-            $updates = [];
-            if ($i18n) {
-                $defaultLang = $this->app->config->defaultLanguage();
-                $postedTranslations = (array) ($request->post['fields_translations'] ?? []);
-
-                foreach (\Velk\Models\Language::all(onlyEnabled: true) as $lang) {
-                    if ($lang->code === $defaultLang) continue;
-                    // Only touch languages actually present in the POST —
-                    // a language whose panel wasn't submitted (disabled at
-                    // render time, or a trimmed/tampered form) must keep
-                    // its existing stored translation, not get wiped.
-                    if (!array_key_exists($lang->code, $postedTranslations)) continue;
-                    // Only writes real overrides.
-                    $f = FieldRenderer::collectTranslation($fieldDefs, $postedTranslations[$lang->code], $newValues);
-                    $updates[$lang->code] = $f !== [] ? $f : null;
-                }
-            }
-            OptionService::save($key, $newValues, $updates);
+            $posted = $this->postedTranslations($request, $fieldDefs, null);
+            OptionService::save($key, $newValues, $posted['fields_translations'], $posted['active_translations']);
 
             $this->app->session->flash('success', __('options.flash_saved'));
             return Response::redirect(admin_url('options/' . $key));

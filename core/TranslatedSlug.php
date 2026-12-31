@@ -8,10 +8,11 @@ namespace Velk;
  * Busca de um registro pelo slug num idioma que não é o padrão.
  *
  * Num idioma não-padrão, o endereço de um item, termo ou página usa o slug
- * traduzido (`slug_translations.<idioma>`) — ou, quando esse idioma não tem
- * slug traduzido (ausente ou em branco), o slug do idioma padrão. Cada
- * registro tem um só endereço por idioma: quem tem slug traduzido não abre
- * pelo slug padrão naquele idioma.
+ * traduzido (`slug_translations.<idioma>`) — ou o slug do idioma padrão,
+ * quando esse idioma não tem slug traduzido (ausente ou em branco) ou a
+ * tradução está inativa (ActiveTranslation). Cada registro tem um só endereço
+ * por idioma: quem tem slug traduzido não abre pelo slug padrão naquele
+ * idioma.
  *
  * Num conflito — o slug traduzido de um registro é o slug padrão de outro
  * sem tradução —, o traduzido ganha: a primeira busca é pelo traduzido, e só
@@ -24,13 +25,15 @@ namespace Velk;
 final class TranslatedSlug
 {
     /**
-     * SQL: o registro não tem slug traduzido no idioma do caminho `?` —
-     * chave ausente, `null` ou texto vazio. Compara o JSON cru (CAST AS
-     * CHAR): no MySQL, `JSON_UNQUOTE` de um `null` do JSON é o texto 'null',
-     * igual a um slug "null" de verdade; o JSON cru distingue `null` de
-     * `"null"`.
+     * SQL: no idioma do caminho `?` (dois parâmetros, o mesmo caminho), o
+     * registro atende pelo slug padrão — sem slug traduzido (chave ausente,
+     * `null` ou texto vazio) ou com a tradução inativa. Compara o JSON cru
+     * (CAST AS CHAR): no MySQL, `JSON_UNQUOTE` de um `null` do JSON é o texto
+     * 'null', igual a um slug "null" de verdade; o JSON cru distingue `null`
+     * de `"null"`.
      */
-    public const UNTRANSLATED = "COALESCE(CAST(JSON_EXTRACT(slug_translations, ?) AS CHAR), 'null') IN ('null', '\"\"')";
+    public const UNTRANSLATED = "(COALESCE(CAST(JSON_EXTRACT(slug_translations, ?) AS CHAR), 'null') IN ('null', '\"\"')"
+        . " OR COALESCE(CAST(JSON_EXTRACT(active_translations, ?) AS CHAR), '') = 'false')";
 
     /**
      * A linha de `$table` que responde por `$slug` em `$language`, ou null.
@@ -49,10 +52,10 @@ final class TranslatedSlug
         return $db->fetch(
             "SELECT * FROM {$table} WHERE {$where}
                AND JSON_UNQUOTE(JSON_EXTRACT(slug_translations, ?)) = ? AND NOT " . self::UNTRANSLATED . " LIMIT 1",
-            [...$params, $path, $slug, $path]
+            [...$params, $path, $slug, $path, $path]
         ) ?? $db->fetch(
             "SELECT * FROM {$table} WHERE {$where} AND slug = ? AND " . self::UNTRANSLATED . " LIMIT 1",
-            [...$params, $slug, $path]
+            [...$params, $slug, $path, $path]
         );
     }
 
@@ -75,11 +78,11 @@ final class TranslatedSlug
             ...$db->fetchAll(
                 "SELECT * FROM {$table} WHERE {$where}
                    AND JSON_UNQUOTE(JSON_EXTRACT(slug_translations, ?)) = ? AND NOT " . self::UNTRANSLATED,
-                [...$params, $path, $slug, $path]
+                [...$params, $path, $slug, $path, $path]
             ),
             ...$db->fetchAll(
                 "SELECT * FROM {$table} WHERE {$where} AND slug = ? AND " . self::UNTRANSLATED,
-                [...$params, $slug, $path]
+                [...$params, $slug, $path, $path]
             ),
         ];
         return $publishedFirst ? self::publishedFirst($rows) : $rows;

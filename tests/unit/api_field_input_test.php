@@ -342,74 +342,133 @@ function afi_tdefs(): array
         ['name' => 'a', 'type' => 'text'],
         ['name' => 'b', 'type' => 'text'],
         ['name' => 'ligado', 'type' => 'boolean'],
+        ['name' => 'fone', 'type' => 'text', 'translatable' => false],
     ];
 }
 
-function afi_updates(mixed $incoming, array $existingFields = [], string $titleKey = 'title'): array
+/** @param array $stored o que está gravado: `title`, `slug`, `fields` e `active`, por idioma */
+function afi_updates(mixed $incoming, array $stored = [], ?string $titleKey = 'title', ?array $defs = null): array
 {
-    return ApiTranslations::updates($incoming, $existingFields, afi_tdefs(), ['a' => 'pa', 'b' => 'pb', 'ligado' => true], $titleKey);
+    return ApiTranslations::updates($incoming, $stored, $defs ?? afi_tdefs(), ['a' => 'pa', 'b' => 'pb', 'ligado' => true, 'fone' => '11'], $titleKey);
 }
 
-test('ApiTranslations: fields do idioma mescla campo a campo sobre o pacote existente', function () {
+const AFI_HI = ['title' => ['en' => 'Hi']];
+
+test('ApiTranslations: fields do idioma mescla campo a campo sobre o pacote gravado', function () {
     afi_boot();
-    $r = afi_updates(['en' => ['fields' => ['b' => 'x']]], ['en' => ['a' => 'y'], 'es' => ['a' => 'z']]);
-    check_same([], $r['errors']);
-    check_same(['en' => ['a' => 'y', 'b' => 'x']], $r['fields']);
-    check_same([], $r['title']);
-    check_same([], $r['slug']);
+    $r = afi_updates(['en' => ['fields' => ['b' => 'x']]], AFI_HI + ['fields' => ['en' => ['a' => 'y'], 'es' => ['a' => 'z']]]);
+    check_same(['title' => [], 'slug' => [], 'fields' => ['en' => ['a' => 'y', 'b' => 'x']], 'active' => [], 'errors' => [], 'warnings' => []], $r);
 });
 
-test('ApiTranslations: null num campo remove só ele; pacote vazio vira null', function () {
+test('ApiTranslations: em branco fica em branco, e null vale como no fields do idioma padrão', function () {
     afi_boot();
-    $r = afi_updates(['en' => ['fields' => ['a' => null]]], ['en' => ['a' => 'y', 'b' => 'x']]);
+    $r = afi_updates(['en' => ['fields' => ['a' => null, 'b' => '']]], AFI_HI + ['fields' => ['en' => ['a' => 'y', 'b' => 'x']]]);
     check_same([], $r['errors']);
-    check_same(['en' => ['b' => 'x']], $r['fields']);
-    $r = afi_updates(['en' => ['fields' => ['a' => null]]], ['en' => ['a' => 'y']]);
-    check_same(['en' => null], $r['fields']);
+    check_same(['en' => ['a' => null, 'b' => '']], $r['fields']);
+    $corpo = [['name' => 'corpo', 'type' => 'richtext']];
+    check_same(['en' => ['corpo' => '']], afi_updates(['en' => ['fields' => ['corpo' => '<p></p>']]], AFI_HI, defs: $corpo)['fields'], 'o vazio do editor');
 });
 
-test('ApiTranslations: "en": null remove o idioma nos três mapas', function () {
+test('ApiTranslations: "en": null remove o idioma, e {} não muda nada', function () {
     afi_boot();
-    $r = afi_updates(['en' => null], ['en' => ['a' => 'y']]);
-    check_same([], $r['errors']);
-    check_same(['en' => null], $r['title']);
-    check_same(['en' => null], $r['slug']);
-    check_same(['en' => null], $r['fields']);
+    $stored = AFI_HI + ['fields' => ['en' => ['a' => 'y']], 'active' => ['en' => true]];
+    check_same(['title' => ['en' => null], 'slug' => ['en' => null], 'fields' => ['en' => null], 'active' => [], 'errors' => [], 'warnings' => []], afi_updates(['en' => null], $stored));
+    foreach ([$stored, []] as $s) {
+        check_same(['title' => [], 'slug' => [], 'fields' => [], 'active' => [], 'errors' => [], 'warnings' => []], afi_updates(['en' => []], $s));
+    }
 });
 
-test('ApiTranslations: title e slug viram atualização (slug pelo slugify), null remove', function () {
+test('ApiTranslations: title e slug viram atualização, e o igual ao gravado não', function () {
     afi_boot();
-    $r = afi_updates(['en' => ['title' => 'Hello', 'slug' => 'Hello World']]);
-    check_same([], $r['errors']);
-    check_same(['en' => 'Hello'], $r['title']);
-    check_same(['en' => 'hello-world'], $r['slug']);
-    check_same([], $r['fields']);
-    $r = afi_updates(['es' => ['title' => null, 'slug' => null]]);
-    check_same(['es' => null], $r['title']);
-    check_same(['es' => null], $r['slug']);
-    $r = afi_updates(['en' => ['name' => 'Tag']], [], 'name');
-    check_same(['en' => 'Tag'], $r['title']);
+    $r = afi_updates(['en' => ['title' => 'Hello', 'slug' => 'hello']], AFI_HI + ['slug' => ['en' => 'hello']]);
+    check_same([[], ['en' => 'Hello'], []], [$r['errors'], $r['title'], $r['slug']]);
+    check_same(['en' => null], afi_updates(['en' => ['slug' => null]], AFI_HI + ['slug' => ['en' => 'hello']])['slug']);
+    check_same(['en' => 'Tag'], afi_updates(['en' => ['name' => 'Tag']], [], 'name')['title']);
     $r = afi_updates(['en' => ['title' => 5, 'slug' => ['x']]]);
-    check(isset($r['errors']['translations.en.title']) && isset($r['errors']['translations.en.slug']), json_encode($r['errors']));
+    check_same(['translations.en.title' => __raw('validation.not_text'), 'translations.en.slug' => __raw('validation.not_text')], $r['errors']);
 });
 
-test('ApiTranslations: boolean ausente do pacote não vira override; o enviado igual ao padrão sai', function () {
+test('ApiTranslations: um boolean que não veio não vira resposta; o enviado fica, mesmo igual ao padrão', function () {
     afi_boot();
-    $r = afi_updates(['en' => ['fields' => ['a' => 'x']]], []);
-    check_same(['en' => ['a' => 'x']], $r['fields']);
-    $r = afi_updates(['en' => ['fields' => ['ligado' => true]]], []);
-    check_same(['en' => null], $r['fields']);
-    $r = afi_updates(['en' => ['fields' => ['ligado' => false]]], []);
-    check_same(['en' => ['ligado' => false]], $r['fields']);
+    check_same(['en' => ['a' => 'x']], afi_updates(['en' => ['fields' => ['a' => 'x']]], AFI_HI)['fields']);
+    check_same(['en' => ['ligado' => true]], afi_updates(['en' => ['fields' => ['ligado' => true]]], AFI_HI)['fields']);
 });
 
-test('ApiTranslations: campo errado ou desconhecido dá erro no caminho do idioma', function () {
+test('ApiTranslations: campo errado, desconhecido ou igual em todos os idiomas dá erro no caminho do idioma', function () {
     afi_boot();
-    $r = afi_updates(['en' => ['fields' => ['a' => 5, 'zzz' => 'x']]]);
-    check(isset($r['errors']['translations.en.fields.a']), json_encode($r['errors']));
-    check(isset($r['errors']['translations.en.fields.zzz']), json_encode($r['errors']));
-    $r = afi_updates(['en' => ['fields' => ['zzz' => null]]]);
-    check(isset($r['errors']['translations.en.fields.zzz']), 'null num campo desconhecido');
+    $r = afi_updates(['en' => ['fields' => ['a' => 5, 'zzz' => null, 'fone' => '22']]], AFI_HI);
+    check_same([
+        'translations.en.fields.fone' => __raw('api.translations.common_field'),
+        'translations.en.fields.a' => __raw('validation.not_text'),
+        'translations.en.fields.zzz' => __raw('api.field.unknown'),
+    ], $r['errors']);
+});
+
+const AFI_REQUIRED = [
+    ['name' => 'titulo', 'type' => 'text', 'required' => true],
+    ['name' => 'corpo', 'type' => 'richtext', 'required' => true],
+    ['name' => 'livre', 'type' => 'text'],
+    ['name' => 'tipo', 'type' => 'text', 'translatable' => false],
+    ['name' => 'local', 'type' => 'text', 'required' => true, 'show_if' => ['field' => 'tipo', 'equals' => 'presencial']],
+];
+
+test('ApiTranslations: idioma novo nasce ativo, e o que falta sai todo de uma vez', function () {
+    afi_boot();
+    $r = afi_updates(['en' => ['fields' => ['titulo' => '', 'livre' => 'x']]], defs: AFI_REQUIRED);
+    check_same([
+        'translations.en.title' => __raw('translation.error_title_required', ['lang' => 'English']),
+        'translations.en.fields.titulo' => __raw('api.field.required'),
+        'translations.en.fields.corpo' => __raw('api.field.required'),
+    ], $r['errors']);
+    $r = afi_updates(['en' => ['name' => ' ']], titleKey: 'name');
+    check_same(['translations.en.name' => __raw('translation.error_name_required', ['lang' => 'English'])], $r['errors']);
+    // Quem decide se o campo aparece pode ser um campo comum.
+    $entry = ['title' => 'Hi', 'fields' => ['titulo' => 'x', 'corpo' => '<p>x</p>']];
+    check_same([], ApiTranslations::updates(['en' => $entry], [], AFI_REQUIRED, ['tipo' => 'online'])['errors']);
+    check_same(['translations.en.fields.local'], array_keys(ApiTranslations::updates(['en' => $entry], [], AFI_REQUIRED, ['tipo' => 'presencial'])['errors']));
+});
+
+test('ApiTranslations: active false guarda um rascunho sem cobrar nada', function () {
+    afi_boot();
+    $r = afi_updates(['en' => ['active' => false, 'fields' => ['titulo' => '', 'livre' => 'x']]], defs: AFI_REQUIRED);
+    check_same([[], ['en' => false], ['en' => ['titulo' => '', 'livre' => 'x']]], [$r['errors'], $r['active'], $r['fields']]);
+    // E um rascunho continua rascunho até alguém o ativar.
+    $r = afi_updates(['en' => ['fields' => ['livre' => 'y']]], ['fields' => ['en' => ['livre' => 'x']], 'active' => ['en' => false]], defs: AFI_REQUIRED);
+    check_same([[], [], ['en' => ['livre' => 'y']]], [$r['errors'], $r['active'], $r['fields']]);
+});
+
+test('ApiTranslations: ativar um rascunho cobra o que falta no que está guardado', function () {
+    afi_boot();
+    $draft = ['fields' => ['en' => ['titulo' => 'x', 'corpo' => '']], 'active' => ['en' => false]];
+    $r = afi_updates(['en' => ['active' => true]], $draft, defs: AFI_REQUIRED);
+    check_same(['translations.en.title', 'translations.en.fields.corpo'], array_keys($r['errors']));
+    $r = afi_updates(['en' => ['active' => true, 'title' => 'Hi', 'fields' => ['corpo' => '<p>x</p>']]], $draft, defs: AFI_REQUIRED);
+    check_same([[], ['en' => true], ['en' => ['titulo' => 'x', 'corpo' => '<p>x</p>']]], [$r['errors'], $r['active'], $r['fields']]);
+});
+
+test('ApiTranslations: já ativa, só o que veio é cobrado, e o igual ao gravado passa', function () {
+    afi_boot();
+    // Um script gravou a tradução sem título e com um obrigatório em branco.
+    $stored = ['fields' => ['en' => ['titulo' => '', 'livre' => 'x']]];
+    check_same([], afi_updates(['en' => ['fields' => ['livre' => 'y']]], $stored, defs: AFI_REQUIRED)['errors']);
+    check_same([], afi_updates(['en' => ['active' => true, 'title' => null, 'slug' => null, 'fields' => ['titulo' => '', 'livre' => 'x']]], $stored, defs: AFI_REQUIRED)['errors'], 'a ida e volta do GET');
+    $stored = AFI_HI + ['fields' => ['en' => ['titulo' => 'x']]];
+    $r = afi_updates(['en' => ['title' => '', 'fields' => ['titulo' => '']]], $stored, defs: AFI_REQUIRED);
+    check_same(['translations.en.title', 'translations.en.fields.titulo'], array_keys($r['errors']));
+});
+
+test('ApiTranslations: active é true ou false', function () {
+    afi_boot();
+    foreach (['1', 1, null, []] as $value) {
+        check_same(['translations.en.active' => __raw('api.field.not_boolean')], afi_updates(['en' => ['active' => $value]], AFI_HI)['errors']);
+    }
+});
+
+test('ApiTranslations: nas opções não há título nem slug', function () {
+    afi_boot();
+    $r = afi_updates(['en' => ['active' => true, 'title' => 'x', 'slug' => 'x']], titleKey: null);
+    check_same(['translations.en.title' => __raw('api.field.unknown'), 'translations.en.slug' => __raw('api.field.unknown')], $r['errors']);
+    check_same([[], ['en' => true]], [afi_updates(['en' => ['active' => true]], titleKey: null)['errors'], $r['active']]);
 });
 
 test('ApiTranslations: idioma desligado, desconhecido ou padrão dá erro', function () {
@@ -443,7 +502,7 @@ test('ApiTranslations: formatos malformados viram erro, não aviso do PHP', func
 test('ApiTranslations: richtext traduzido também é limpo e avisa no caminho do idioma', function () {
     afi_boot();
     $defs = [['name' => 'corpo', 'type' => 'richtext']];
-    $r = ApiTranslations::updates(['en' => ['fields' => ['corpo' => '<p>a</p><script>b</script>']]], [], $defs, ['corpo' => '<p>pt</p>']);
+    $r = afi_updates(['en' => ['fields' => ['corpo' => '<p>a</p><script>b</script>']]], AFI_HI, defs: $defs);
     check_same(['en' => ['corpo' => '<p>a</p>']], $r['fields']);
     check_same('translations.en.fields.corpo', $r['warnings'][0]['field'] ?? null);
 });
@@ -500,22 +559,6 @@ test('ApiFieldInput: galeria com mais de MAX_GALLERY ids dá erro no campo', fun
     $r = afi_edit(['fotos' => array_fill(0, ApiFieldInput::MAX_GALLERY + 1, 1)]);
     check_same(__raw('api.field.too_many', ['max' => ApiFieldInput::MAX_GALLERY]), $r['errors']['fields.fotos'] ?? null);
     check_same([], afi_edit(['fotos' => array_fill(0, ApiFieldInput::MAX_GALLERY, 1)])['errors']);
-});
-
-test('ApiTranslations: required não vale nas traduções; vazio volta ao idioma padrão', function () {
-    afi_boot();
-    $defs = [
-        ['name' => 'titulo', 'type' => 'text', 'required' => true],
-        ['name' => 'corpo', 'type' => 'richtext', 'required' => true],
-        ['name' => 'itens', 'type' => 'repeater', 'fields' => [['name' => 't', 'type' => 'text', 'required' => true]]],
-    ];
-    $r = ApiTranslations::updates(['en' => ['fields' => ['titulo' => '', 'corpo' => '<p></p>']]], ['en' => ['titulo' => 'Hi']], $defs, ['titulo' => 'Oi']);
-    check_same([], $r['errors']);
-    check_same(['en' => null], $r['fields']);
-    $r = ApiTranslations::updates(['en' => ['fields' => ['itens' => [['t' => '']]]]], [], $defs, []);
-    check_same([], $r['errors']);
-    // Nos fields do idioma padrão, continua valendo.
-    check(isset(ApiFieldInput::normalize($defs, ['titulo' => ''], ['titulo' => 'x'], false)['errors']['fields.titulo']), 'padrão');
 });
 
 // ─── date, email e url: só o que os inputs do painel aceitam ─────────────

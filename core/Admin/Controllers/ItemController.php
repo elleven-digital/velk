@@ -152,8 +152,6 @@ final class ItemController extends Controller
         // Sellable types get an auto-attached "price" field (same
         // pattern as SEO). Merged into $fieldDefs so it renders inline;
         // on save, ItemService::fieldDefs() builds the same set to collect.
-        // The language tabs don't get it: a price is the same in all of them.
-        $translationDefs = $fieldDefs;
         if (($config['sellable'] ?? false) === true) {
             $fieldDefs = array_merge($fieldDefs, $this->app->config->saleFields());
         }
@@ -195,49 +193,8 @@ final class ItemController extends Controller
 
             // Template, SEO and sale fields, collected together.
             $allDefs = ItemService::fieldDefs($type, $selectedTemplate);
-            $translatedDefs = ItemService::fieldDefs($type, $selectedTemplate, translated: true);
-            $values = FieldRenderer::collect($allDefs, $request->post['fields'] ?? []);
-            $data['fields'] = $values;
-
-            // i18n Phase 3 — per-language updates, only for languages actually
-            // PRESENT in the POST (array_key_exists, not just non-empty): a
-            // language whose panel wasn't submitted (disabled at render time,
-            // or a trimmed/tampered form) keeps its stored translation. The
-            // service merges these updates over the item's current maps.
-            if ($this->app->config->isI18nEnabled()) {
-                $defaultLang = $this->app->config->defaultLanguage();
-                $titleUpdates = [];
-                $slugUpdates = [];
-                $fieldsUpdates = [];
-
-                $postedTitles = (array) ($request->post['title_translations'] ?? []);
-                $postedSlugs  = (array) ($request->post['slug_translations'] ?? []);
-                $postedFields = (array) ($request->post['fields_translations'] ?? []);
-
-                foreach (\Velk\Models\Language::all(onlyEnabled: true) as $lang) {
-                    if ($lang->code === $defaultLang) continue;
-
-                    if (array_key_exists($lang->code, $postedTitles)) {
-                        $t = trim((string) $postedTitles[$lang->code]);
-                        $titleUpdates[$lang->code] = $t !== '' ? $t : null;
-                    }
-
-                    if (array_key_exists($lang->code, $postedSlugs)) {
-                        $s = trim((string) $postedSlugs[$lang->code]);
-                        $slugUpdates[$lang->code] = $s !== '' ? $s : null;
-                    }
-
-                    if (array_key_exists($lang->code, $postedFields)) {
-                        // Keep only the fields the translator actually overrode.
-                        $f = FieldRenderer::collectTranslation($translatedDefs, $postedFields[$lang->code], $values);
-                        $fieldsUpdates[$lang->code] = $f !== [] ? $f : null;
-                    }
-                }
-
-                $data['title_translations'] = $titleUpdates;
-                $data['slug_translations'] = $slugUpdates;
-                $data['fields_translations'] = $fieldsUpdates;
-            }
+            $data['fields'] = FieldRenderer::collect($allDefs, $request->post['fields'] ?? []);
+            $data += $this->postedTranslations($request, $allDefs, 'title');
 
             // Every taxonomy of the type is on the form: one left unticked
             // is cleared.
@@ -276,7 +233,6 @@ final class ItemController extends Controller
             'typeConfig' => $config,
             'item' => $item,
             'fieldDefs' => $fieldDefs,
-            'translationDefs' => $translationDefs,
             'seoFields' => $seoFields,
             'taxonomies' => $taxonomies,
             'termOptions' => $termOptions,

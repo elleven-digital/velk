@@ -227,11 +227,11 @@ test('PageService::updateCustom: traduções mesclam, null e vazio removem, slug
     check_same(['en' => 'minha-pagina', 'es' => 'pagina'], $page->slugTranslations);
 
     $page = PageService::updateCustom($page, [
-        'title_translations' => ['en' => null],
+        'title_translations' => ['en' => 'Hi'],
         'slug_translations' => ['es' => ''],
         'fields_translations' => ['en' => ['chamada' => 'Hello']],
     ])->page;
-    check_same(['es' => 'Página'], $page->titleTranslations);
+    check_same(['en' => 'Hi', 'es' => 'Página'], $page->titleTranslations);
     check_same(['en' => 'minha-pagina'], $page->slugTranslations);
     check_same(['en' => ['chamada' => 'Hello'], 'es' => ['chamada' => 'Hola']], $page->fieldsTranslations);
 });
@@ -341,6 +341,7 @@ test('painel: editar página grava título, slug, campos e traduções e volta p
         'fields' => ['chamada' => 'ignorado: simples não tem campo'],
         'title_translations' => ['en' => 'New', 'es' => ''],
         'slug_translations' => ['en' => 'New Slug'],
+        'active_translations' => ['en' => '1', 'es' => '0'],
     ]);
     check_same("/admin/pages/{$page->key}", $res->getHeader('Location'));
     check_same(__('pages.flash_updated'), $app->session->getFlash('success'));
@@ -356,7 +357,7 @@ test('painel: editar página grava título, slug, campos e traduções e volta p
 
 test('painel: editar página JSON grava campos e traduções; chave personalizada conflitante volta à lista', function () {
     $app = pgs_panel();
-    $res = pgs_post($app, 'sobre', ['fields' => ['texto' => 'Oi'], 'title_translations' => ['en' => 'About']]);
+    $res = pgs_post($app, 'sobre', ['fields' => ['texto' => 'Oi'], 'title_translations' => ['en' => 'About'], 'active_translations' => ['en' => '1']]);
     check_same('/admin/pages/sobre', $res->getHeader('Location'));
     $page = Page::findByKey('sobre');
     check_same('Oi', $page->fields['texto']);

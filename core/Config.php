@@ -498,6 +498,42 @@ final class Config
         return \Velk\Admin\SaleFields::fields($this->storeCurrency());
     }
 
+    /**
+     * Os campos que o tema declara para um registro, com os grupos
+     * reutilizáveis já expandidos (sem os do motor: SEO e preço). `$kind`:
+     * `item` (`$key` = tipo), `term` (taxonomia), `page` (chave da página;
+     * numa personalizada vale o `$template`) e `option` (grupo do tema).
+     */
+    public function recordFields(string $kind, string $key, ?string $template = null): array
+    {
+        return $this->resolveFields(match ($kind) {
+            'item' => TemplateResolver::fieldsFor((array) $this->itemType($key), $template),
+            'term' => TemplateResolver::fieldsFor((array) $this->taxonomy($key), $template),
+            'page' => (array) (($template !== null ? $this->pageTemplate($template) : $this->page($key))['fields'] ?? []),
+            'option' => (array) ($this->site['options'][$key]['fields'] ?? []),
+        });
+    }
+
+    /** @var array<string, list<string>> */
+    private array $commonFields = [];
+
+    /**
+     * Os campos iguais em todos os idiomas (`"translatable": false`), pelo
+     * nome: a leitura de uma tradução ativa pega esses do idioma padrão. O
+     * preço da loja é sempre um deles, sem ninguém marcar: o checkout atende
+     * num endereço sem idioma e cobra um valor só. Parâmetros como em
+     * recordFields().
+     *
+     * @return list<string>
+     */
+    public function commonFields(string $kind, string $key, ?string $template = null): array
+    {
+        return $this->commonFields["{$kind}:{$key}:{$template}"] ??= [
+            ...FieldRenderer::commonFields($this->recordFields($kind, $key, $template)),
+            ...($kind === 'item' && $this->isItemTypeSellable($key) ? ['price'] : []),
+        ];
+    }
+
     public function storeCurrency(): string
     {
         $c = strtoupper(trim((string) ($this->site['store']['currency'] ?? 'BRL')));

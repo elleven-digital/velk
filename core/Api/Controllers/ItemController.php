@@ -13,6 +13,7 @@ use Velk\Api\ApiResponse;
 use Velk\Api\ApiTranslations;
 use Velk\Api\Presenter;
 use Velk\App;
+use Velk\FieldRenderer;
 use Velk\Models\Item;
 use Velk\Models\Term;
 use Velk\Response;
@@ -183,9 +184,9 @@ final class ItemController
         if ($templateOk && array_key_exists('translations', $body)) {
             $result = ApiTranslations::updates(
                 $body['translations'],
-                $packs,
-                ItemService::fieldDefs($type, $fieldsTemplate, translated: true),
-                $values ?? ($item?->fields ?? [])
+                ['fields' => $packs] + ApiTranslations::stored($item),
+                ItemService::fieldDefs($type, $fieldsTemplate),
+                $values ?? $existing
             );
             $errors += $result['errors'];
             array_push($warnings, ...$result['warnings']);

@@ -8,9 +8,10 @@ use Velk\Models\Item;
  * A forma orientada a objeto como alternativa completa ao contexto ambiente.
  *
  * `field()` nos models passou a resolver o IDIOMA ATIVO, delegando para
- * `fieldIn()` — que já caía no valor padrão quando não há tradução. É essa
- * queda que torna a mudança segura: campo não traduzido (preço, por exemplo)
- * devolve exatamente o que devolvia antes, e é disso que OrderService depende.
+ * `fieldIn()` — que dá o valor do idioma padrão quando não há tradução ativa.
+ * É isso que torna a mudança segura: num item sem tradução ela devolve
+ * exatamente o que devolvia antes. O que uma tradução ativa muda está em
+ * active_translation_test.
  */
 
 if (!function_exists('oo_item')) {
@@ -34,17 +35,7 @@ test('fieldIn cai no valor padrão quando não há tradução', function () {
     check_same('49,90', $i->fieldIn('price', 'pt-BR'));
 });
 
-test('tradução vazia não vence o valor padrão', function () {
-    // Campo traduzido mas deixado em branco no painel: cair no padrão é o
-    // certo — melhor o texto original que um espaço vazio na página.
-    $i = oo_item(['titulo' => 'Original'], ['en' => ['titulo' => '']]);
-    check_same('Original', $i->fieldIn('titulo', 'en'));
-
-    $comTraducao = oo_item(['titulo' => 'Original'], ['en' => ['titulo' => 'Translated']]);
-    check_same('Translated', $comTraducao->fieldIn('titulo', 'en'));
-});
-
-test('titleIn segue a mesma regra de queda', function () {
+test('titleIn: sem título traduzido, o do idioma padrão', function () {
     $i = oo_item([]);
     check_same('Padrão', $i->titleIn('en'));
 

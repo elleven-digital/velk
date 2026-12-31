@@ -118,49 +118,48 @@ final class FieldRenderer
     }
 
     /**
-     * @param array<string,mixed> $inherited na aba de tradução, os valores do
-     *                                       idioma padrão: o que decide um
-     *                                       `show_if` cuja resposta não foi
-     *                                       dada na própria tradução
+     * Os campos na aba de um idioma, com o que a tradução guarda.
+     *
+     * @param array<int,mixed>    $fieldDefs  os do registro; os iguais em todos os idiomas ficam de fora
+     * @param array<string,mixed> $translated `fields_translations[<idioma>]`
+     * @param array<string,mixed> $default    os valores do idioma padrão
      */
-    public static function renderFields(array $fieldDefs, array $values, string $namePrefix = 'fields', array $inherited = []): string
+    public static function renderTranslation(array $fieldDefs, array $translated, string $language, array $default): string
     {
-        // Aba de tradução: `required` sai de TODO campo.
-        //
-        // Dois motivos, e o segundo é o que quebrava de verdade.
-        //
-        // 1. Tradução é opcional por contrato. `fieldIn()` cai no idioma
-        //    padrão quando não há tradução, e o controller só guarda o que o
-        //    tradutor de fato preencheu. Exigir contradiz o próprio modelo.
-        //
-        // 2. Os painéis das outras línguas ficam ESCONDIDOS. Um `required`
-        //    ali trava o submit sem nada visível: o navegador tenta focar um
-        //    campo que a pessoa não vê, desiste, e a página simplesmente não
-        //    envia. O console diz "invalid form control is not focusable" e
-        //    mais nada. Mesma armadilha que `show_if` já resolvia logo
-        //    abaixo — faltava resolver aqui.
-        //
-        // A checagem é no PREFIXO porque é ele o contrato: é o que faz o
-        // POST cair em `fields_translations`. Um parâmetro novo exigiria que
-        // os quatro chamadores (item, page, term, option) lembrassem — e o
-        // quinto, no futuro, esqueceria.
-        $ehTraducao = str_starts_with($namePrefix, 'fields_translations[');
-        // Só o topo da aba herda campo a campo do idioma padrão. Uma lista
-        // traduzida substitui a lista inteira, então a linha de um repetidor
-        // (`fields_translations[en][cards][0]`) vale pelo que está nela.
-        $herda = preg_match('/^fields_translations\[[^\]]+\]$/', $namePrefix) === 1;
+        $common = array_flip(self::commonFields($fieldDefs));
+        return self::renderFields(
+            self::translatable($fieldDefs),
+            array_diff_key($translated, $common),
+            "fields_translations[{$language}]",
+            array_intersect_key($default, $common)
+        );
+    }
+
+    /**
+     * @param array<string,mixed> $common na aba de um idioma, os valores dos
+     *                                    campos iguais em todos: um `show_if`
+     *                                    pode depender de um deles, e ele não
+     *                                    está na aba
+     */
+    public static function renderFields(array $fieldDefs, array $values, string $namePrefix = 'fields', array $common = []): string
+    {
+        // É o prefixo que faz o POST cair em `fields_translations`, então é
+        // ele que diz que isto é a aba de um idioma.
+        $inTranslation = str_starts_with($namePrefix, 'fields_translations[');
+        // A aba em si, e não a linha de uma lista dentro dela.
+        $topOfTranslation = preg_match('/^fields_translations\[[^\]]+\]$/', $namePrefix) === 1;
 
         $html = '';
         foreach ($fieldDefs as $field) {
             if (!is_array($field)) continue;
 
-            if ($ehTraducao) {
-                $field['required'] = false;
-            }
-            if ($herda) {
-                $field['__inherits'] = true;
-                $field['__inherited'] = $inherited;
-            }
+            // `required` num controle escondido trava o Salvar sem nada na
+            // tela: o navegador tenta focar um campo que a pessoa não vê,
+            // desiste, e a página só não envia. Na aba de um idioma e num
+            // `show_if` quem o liga e desliga é o admin.js (requiredAttr).
+            $field['__maybe_hidden'] = $inTranslation;
+            $field['__starts_blank'] = $topOfTranslation;
+            $field['__common'] = $common;
 
             // Visibilidade condicional, decidida no SERVIDOR. O JS depois só
             // acompanha a digitação — assim não pisca um campo que deveria
@@ -168,14 +167,9 @@ final class FieldRenderer
             // formulário exibindo tudo.
             if (isset($field['show_if']) && is_array($field['show_if'])) {
                 $field['__conditional'] = $field['show_if'];
-                $field['__required_original'] = !empty($field['required']);
-                if (!self::matchesShowIf($field, $values + $inherited)) {
+                if (!self::matchesShowIf($field, $common + $values)) {
                     $field['__hidden'] = true;
-                    // `required` num campo escondido trava o submit sem nada
-                    // visível na tela: o navegador tenta focar um elemento que
-                    // não existe para o usuário e a página só não envia. Some
-                    // enquanto o campo estiver oculto.
-                    $field['required'] = false;
+                    $field['__maybe_hidden'] = true;
                 }
             }
 
@@ -253,9 +247,7 @@ final class FieldRenderer
 
         // Visibilidade condicional. A condição viaja no atributo para o JS
         // reavaliar a cada digitação; o `hidden` já vem resolvido do servidor
-        // (ver renderFields). O `required` original vai junto porque o JS
-        // precisa devolvê-lo quando o campo reaparecer — sem isso, um campo
-        // obrigatório que some uma vez deixa de ser obrigatório para sempre.
+        // (ver renderFields).
         $conditional = '';
         if (isset($field['__conditional']) && is_array($field['__conditional'])) {
             $conditional = ' data-show-if="' . e((string) json_encode(
@@ -264,15 +256,6 @@ final class FieldRenderer
             )) . '"';
             if (!empty($field['__hidden'])) {
                 $conditional .= ' hidden';
-            }
-            // Só no campo de um controle: o JS exige tudo o que houver dentro
-            // do campo marcado — num repetidor, os opcionais; num sim/não, o
-            // sim; num texto rico, um textarea que ninguém vê.
-            $plain = !in_array($type, [
-                'richtext', 'image', 'file', 'gallery', 'boolean', 'repeater', 'flexible', 'link', 'item', 'form',
-            ], true);
-            if ($plain && !empty($field['__required_original'])) {
-                $conditional .= ' data-required-when-visible="1"';
             }
         }
 
@@ -350,89 +333,46 @@ final class FieldRenderer
     }
 
     /**
-     * Reduz o bundle coletado de UM idioma às traduções que o editor de
-     * fato mexeu — para o fallback de fieldIn()/fieldsIn() ficar limpo e o
-     * JSON de traduções não guardar cópias inúteis do idioma padrão.
+     * O que a aba de um idioma enviou, inteira: numa tradução ativa, em branco
+     * fica em branco. O editor de texto rico nunca envia '' (vazio, ele manda
+     * `<p></p>`), e um tema que testa `field('texto')` acharia texto ali.
      *
-     * Regra (conservadora):
-     *   1. Valor "vazio" para o TIPO do campo → descartado. É type-aware de
-     *      propósito: um image/file sem mídia chega como "0", enquanto um
-     *      text com o literal "0" é conteúdo válido. O filtro antigo
-     *      (`$v !== '' && $v !== null && $v !== []`) não distinguia os dois
-     *      e ainda deixava passar o "0" da imagem e — pior — o `false` de
-     *      todo boolean, congelando-o em cada idioma a cada save.
-     *   2. boolean nunca é "vazio" (é sempre true/false): o único sinal de
-     *      que NÃO houve tradução é ser igual ao valor do idioma padrão, então
-     *      só é gravado quando difere do default.
-     *   3. Demais tipos preenchidos são mantidos mesmo quando iguais ao
-     *      default (escolha conservadora — não altera o comportamento atual
-     *      de text/number/etc.; só limpa os vazios e o boolean).
-     *
-     * @param array<int,mixed>    $fieldDefs  as MESMAS defs passadas a collect()
-     * @param array<string,mixed> $translated saída de collect() para o idioma salvo
-     * @param array<string,mixed> $default    saída de collect() para o idioma padrão
+     * @param array<int,mixed> $fieldDefs os de translatable()
+     * @param mixed            $posted    o `fields_translations[<idioma>]` do POST
      * @return array<string,mixed>
      */
-    public static function translationOverrides(array $fieldDefs, array $translated, array $default): array
+    public static function collectTranslation(array $fieldDefs, mixed $posted): array
     {
-        $types = self::leafFieldTypes($fieldDefs);
-
-        $result = [];
-        foreach ($translated as $name => $value) {
-            $type = $types[$name] ?? 'text';
-
-            // (1) Vazio para o tipo → cai no fallback do idioma padrão.
-            if (self::isEmptyTranslationValue($type, $value)) {
-                continue;
-            }
-            // (2) boolean sem estado "vazio": só é override quando difere.
-            if ($type === 'boolean'
-                && array_key_exists($name, $default)
-                && $value === $default[$name]) {
-                continue;
-            }
-
-            $result[$name] = $value;
-        }
-        return $result;
-    }
-
-    /**
-     * O que a aba de um idioma enviou, reduzido às traduções de fato: é o que
-     * se grava em `fields_translations[<idioma>]`.
-     *
-     * Num sim/não, `collect()` só sabe dizer true ou false — e "igual ao
-     * idioma padrão" chega vazio. Sem olhar o envio cru, ele viraria "não".
-     *
-     * @param array<int,mixed>    $fieldDefs
-     * @param mixed               $posted  o `fields_translations[<idioma>]` do POST
-     * @param array<string,mixed> $default saída de collect() para o idioma padrão
-     * @return array<string,mixed>
-     */
-    public static function collectTranslation(array $fieldDefs, mixed $posted, array $default): array
-    {
-        $posted = is_array($posted) ? $posted : [];
         $values = self::collect($fieldDefs, $posted);
-        foreach (self::leafFieldTypes($fieldDefs) as $name => $type) {
-            if ($type === 'boolean' && ($posted[$name] ?? '') === '') {
-                unset($values[$name]);
+        foreach (self::leafFields($fieldDefs) as $name => $field) {
+            if (($field['type'] ?? 'text') === 'richtext' && Richtext::isEmptyMarkup($values[$name])) {
+                $values[$name] = '';
             }
         }
-        return self::translationOverrides($fieldDefs, $values, $default);
+        return $values;
     }
 
     /**
-     * "Vazio" por tipo — o valor que collect() produz quando o input não
-     * foi preenchido. boolean é o único que nunca é vazio (o caso dele é
-     * tratado em translationOverrides comparando com o default).
-     *
-     * O richtext tem o vazio dele: o editor do painel nunca envia '', e sim
-     * `<p></p>`. Sem essa linha, toda aba de tradução em branco gravava um
-     * parágrafo vazio que escondia o texto do idioma padrão.
-     *
-     * Público porque o `required` da API (ApiFieldInput) usa a mesma régua.
+     * Ninguém respondeu nada nestes valores de collect()? Um sim/não só conta
+     * se for "sim": desmarcada, a caixa é igual à que ninguém viu.
      */
-    public static function isEmptyTranslationValue(string $type, mixed $value): bool
+    public static function isBlank(array $fieldDefs, array $values): bool
+    {
+        foreach (self::leafFields($fieldDefs) as $name => $field) {
+            $type = (string) ($field['type'] ?? 'text');
+            $value = $values[$name] ?? null;
+            if ($type === 'boolean' ? !empty($value) : !self::isEmptyValue($type, $value)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * O valor que collect() produz, por tipo, quando o campo não foi
+     * preenchido. Um boolean nunca é vazio: é sempre sim ou não.
+     */
+    public static function isEmptyValue(string $type, mixed $value): bool
     {
         return match ($type) {
             'boolean'                         => false,
@@ -446,38 +386,91 @@ final class FieldRenderer
     }
 
     /**
-     * Mapa name => type dos campos-folha, espelhando a travessia de
-     * collect(): group/tabs são transparentes (os filhos herdam o escopo
-     * plano), os demais tipos — inclusive repeater/flexible — são folhas
-     * cujo valor ocupa uma única chave no bundle.
+     * Os campos iguais em todos os idiomas (`"translatable": false`), pelo
+     * nome. Uma lista se marca inteira: o que está dentro das linhas não
+     * conta. A marcação num grupo ou aba também não (o schema:validate a
+     * recusa) — aqui e em translatable(), para os dois dizerem o mesmo.
      *
      * @param array<int,mixed> $fieldDefs
-     * @return array<string,string>
+     * @return list<string>
      */
-    private static function leafFieldTypes(array $fieldDefs): array
+    public static function commonFields(array $fieldDefs): array
     {
-        $types = [];
+        $common = array_filter(self::leafFields($fieldDefs), self::isCommon(...));
+        return array_map('strval', array_keys($common));
+    }
+
+    /**
+     * Os campos da aba de um idioma: sem os iguais em todos, e sem o grupo ou
+     * a aba que ficou sem nenhum.
+     *
+     * @param array<int,mixed> $fieldDefs
+     * @return array<int,mixed>
+     */
+    public static function translatable(array $fieldDefs): array
+    {
+        $out = [];
+        foreach ($fieldDefs as $field) {
+            if (!is_array($field)) continue;
+            $type = (string) ($field['type'] ?? 'text');
+            if ($type === 'group') {
+                $field['fields'] = self::translatable((array) ($field['fields'] ?? []));
+                if ($field['fields'] === []) continue;
+            } elseif ($type === 'tabs') {
+                $tabs = [];
+                foreach ((array) ($field['tabs'] ?? []) as $tab) {
+                    if (!is_array($tab)) continue;
+                    $tab['fields'] = self::translatable((array) ($tab['fields'] ?? []));
+                    if ($tab['fields'] !== []) $tabs[] = $tab;
+                }
+                if ($tabs === []) continue;
+                $field['tabs'] = $tabs;
+            } elseif (self::isCommon($field)) {
+                continue;
+            }
+            $out[] = $field;
+        }
+        return $out;
+    }
+
+    private static function isCommon(array $field): bool
+    {
+        return ($field['translatable'] ?? true) === false;
+    }
+
+    /**
+     * Os campos que guardam valor, pelo nome, espelhando a travessia de
+     * collect(): grupo e abas são transparentes (os filhos ficam no mesmo
+     * escopo plano); os demais tipos — inclusive repetidor e flexível — ocupam
+     * uma chave só.
+     *
+     * @param array<int,mixed> $fieldDefs
+     * @return array<string,array<string,mixed>>
+     */
+    public static function leafFields(array $fieldDefs): array
+    {
+        $leaves = [];
         foreach ($fieldDefs as $field) {
             if (!is_array($field)) continue;
             $type = (string) ($field['type'] ?? 'text');
 
             if ($type === 'group') {
-                $types = array_merge($types, self::leafFieldTypes((array) ($field['fields'] ?? [])));
+                $leaves = array_merge($leaves, self::leafFields((array) ($field['fields'] ?? [])));
                 continue;
             }
             if ($type === 'tabs') {
                 foreach ((array) ($field['tabs'] ?? []) as $tab) {
                     if (!is_array($tab)) continue;
-                    $types = array_merge($types, self::leafFieldTypes((array) ($tab['fields'] ?? [])));
+                    $leaves = array_merge($leaves, self::leafFields((array) ($tab['fields'] ?? [])));
                 }
                 continue;
             }
 
             $name = self::nameOf($field);
             if ($name === '') continue;
-            $types[$name] = $type;
+            $leaves[$name] = $field;
         }
-        return $types;
+        return $leaves;
     }
 
     /**
@@ -578,7 +571,7 @@ final class FieldRenderer
             $open ? ' open' : '',
             self::chevron(),
             e($label),
-            self::renderFields($subFields, $values, $namePrefix, (array) ($field['__inherited'] ?? []))
+            self::renderFields($subFields, $values, $namePrefix, (array) ($field['__common'] ?? []))
         );
     }
 
@@ -617,7 +610,7 @@ final class FieldRenderer
             $panelsHtml .= sprintf(
                 '<div class="field-tabs__panel%s" data-field-tab-panel role="tabpanel">%s</div>',
                 $active,
-                self::renderFields((array) ($tab['fields'] ?? []), $values, $namePrefix, (array) ($field['__inherited'] ?? []))
+                self::renderFields((array) ($tab['fields'] ?? []), $values, $namePrefix, (array) ($field['__common'] ?? []))
             );
             $i++;
         }
@@ -644,9 +637,12 @@ final class FieldRenderer
      * save — with containers, that's an easy mistake to make (e.g. a
      * "title" inside the Hero group AND a top-level "title").
      *
+     * `$translated`: the list belongs to a record with language tabs (item,
+     * term, page, options) — only there does `translatable` do anything.
+     *
      * @return list<string> human-readable issues, empty when valid
      */
-    public static function validateFields(array $fields, string $path): array
+    public static function validateFields(array $fields, string $path, bool $translated = true): array
     {
         $issues = [];
         $seen = [];
@@ -657,8 +653,48 @@ final class FieldRenderer
         // dentro de um group/tabs — todos compartilham o mesmo escopo plano.
         // Validar durante o walk reprovaria referência para a frente.
         self::validateShowIf($fields, $path, array_keys($seen), $issues);
+        self::validateTranslatable($fields, $path, $translated, null, $issues);
 
         return $issues;
+    }
+
+    /**
+     * `translatable`: um booleano, em cada campo — nunca num grupo ou aba, que
+     * são só visuais, nem dentro de uma linha: uma lista traduzida é outra
+     * lista, então ou ela inteira é igual em todos os idiomas ou nada nela é.
+     * Fora do lugar a marcação não faria nada, sem aviso nenhum.
+     *
+     * @param ?string $list o repetidor ou flexível que contém os campos
+     */
+    private static function validateTranslatable(array $fields, string $path, bool $translated, ?string $list, array &$issues): void
+    {
+        foreach ($fields as $field) {
+            if (!is_array($field)) continue;
+            $type = (string) ($field['type'] ?? 'text');
+            $name = self::nameOf($field, '?');
+            $tabs = $type === 'tabs' ? array_filter((array) ($field['tabs'] ?? []), is_array(...)) : [];
+
+            if ($type === 'group' || $type === 'tabs') {
+                foreach ([$field, ...$tabs] as $container) {
+                    if (array_key_exists('translatable', $container)) {
+                        $issues[] = "{$path}: 'translatable' goes on each field, not on the {$type} around them.";
+                    }
+                }
+            } elseif (array_key_exists('translatable', $field)) {
+                if (!is_bool($field['translatable'])) {
+                    $issues[] = "{$path}: field \"{$name}\": 'translatable' must be a boolean (true/false, unquoted).";
+                } elseif (!$translated) {
+                    $issues[] = "{$path}: field \"{$name}\": 'translatable' only works on fields of item types, taxonomies, pages and options.";
+                } elseif ($list !== null) {
+                    $issues[] = "{$path}: field \"{$name}\" is inside a list and can't set 'translatable'; set it on the whole field \"{$list}\".";
+                }
+            }
+
+            $inner = in_array($type, ['repeater', 'flexible'], true) ? $list ?? $name : $list;
+            foreach ([$field, ...$tabs, ...array_filter((array) ($field['layouts'] ?? []), is_array(...))] as $part) {
+                self::validateTranslatable((array) ($part['fields'] ?? []), $path, $translated, $inner, $issues);
+            }
+        }
     }
 
     /**
@@ -935,7 +971,6 @@ final class FieldRenderer
 
     private static function renderInput(string $htmlType, string $name, string $id, mixed $value, array $field): string
     {
-        $required = !empty($field['required']) ? ' required' : '';
         $placeholder = isset($field['placeholder']) ? ' placeholder="' . e((string) $field['placeholder']) . '"' : '';
         return sprintf(
             '<input class="input" type="%s" name="%s" id="%s" value="%s"%s%s%s>',
@@ -944,9 +979,22 @@ final class FieldRenderer
             e($id),
             e($value),
             $placeholder,
-            $required,
+            self::requiredAttr($field),
             (string) ($field['__attrs'] ?? '')
         );
+    }
+
+    /**
+     * O `required` de um controle. O `data-required` diz ao admin.js que ele é
+     * obrigatório quando está à vista (syncRequired); um que pode estar
+     * escondido ao abrir a tela sai só com ele. Ver renderFields().
+     */
+    private static function requiredAttr(array $field): string
+    {
+        if (empty($field['required'])) {
+            return '';
+        }
+        return empty($field['__maybe_hidden']) ? ' data-required required' : ' data-required';
     }
 
     private static function renderTextarea(string $name, string $id, mixed $value, array $field): string
@@ -957,7 +1005,7 @@ final class FieldRenderer
             e($name),
             e($id),
             $rows,
-            !empty($field['required']) ? ' required' : '',
+            self::requiredAttr($field),
             e($value)
         );
     }
@@ -1285,18 +1333,14 @@ final class FieldRenderer
         $options = (array) ($field['options'] ?? []);
         $current = is_scalar($value) ? (string) $value : '';
 
-        // Na aba de tradução a primeira opção é não traduzir. Sem ela o
-        // navegador escolhe a primeira da lista, e o Salvar a grava como se
-        // fosse uma tradução.
-        if (!empty($field['__inherits'])) {
-            unset($options['']);
-            $empty = __('fields.same_as_default_language');
-        } else {
-            $empty = !empty($field['placeholder']) ? (string) $field['placeholder'] : null;
+        $empty = !empty($field['placeholder']) ? (string) $field['placeholder'] : null;
+        // A aba de um idioma começa em branco. Sem uma opção vazia o navegador
+        // escolheria a primeira da lista, uma resposta que ninguém deu.
+        if ($empty === null && !empty($field['__starts_blank']) && !array_key_exists('', $options)) {
+            $empty = __('items.choose_placeholder');
         }
 
-        $required = !empty($field['required']) ? ' required' : '';
-        $html = '<select class="input input--select" name="' . e($name) . '" id="' . e($id) . '"' . $required . '>';
+        $html = '<select class="input input--select" name="' . e($name) . '" id="' . e($id) . '"' . self::requiredAttr($field) . '>';
         if ($empty !== null) {
             $html .= '<option value="">' . e($empty) . '</option>';
         }
@@ -1316,9 +1360,6 @@ final class FieldRenderer
 
     private static function renderBoolean(string $name, string $id, mixed $value, array $field): string
     {
-        if (!empty($field['__inherits'])) {
-            return self::renderTranslatedBoolean($name, $id, $value, $field);
-        }
         $checked = !empty($value) ? ' checked' : '';
         return sprintf(
             '<label class="boolean-field"><input type="checkbox" name="%s" id="%s" value="1"%s> <span>%s</span></label>',
@@ -1326,37 +1367,6 @@ final class FieldRenderer
             e($id),
             $checked,
             e((string) ($field['inline_label'] ?? __('fields.boolean_yes')))
-        );
-    }
-
-    /**
-     * O sim/não da aba de tradução: a mesma caixa, já com a resposta do idioma
-     * padrão, que ela acompanha até alguém a mudar neste idioma.
-     *
-     * A caixa não vai no envio: desmarcada ela não manda nada, e o servidor
-     * não teria como separar "não" de "ninguém mexeu". Vai o campo oculto,
-     * vazio enquanto ela acompanha e "1" ou "0" quando a resposta daqui é
-     * outra. Quem o preenche é o initTranslatedBoolean do admin.js.
-     */
-    private static function renderTranslatedBoolean(string $name, string $id, mixed $value, array $field): string
-    {
-        $default = !empty($field['__inherited'][self::nameOf($field)]);
-        $checked = $value === null ? $default : !empty($value);
-        $same = __('fields.same_as_default_language');
-        $different = __('fields.different_from_default_language');
-
-        return sprintf(
-            '<input type="hidden" name="%s" value="%s">'
-            . '<label class="boolean-field"><input type="checkbox" id="%s" data-translated-boolean%s> <span>%s</span></label>'
-            . '<p class="field__help" data-same="%s" data-different="%s">%s</p>',
-            e($name),
-            $checked === $default ? '' : ($checked ? '1' : '0'),
-            e($id),
-            $checked ? ' checked' : '',
-            e((string) ($field['inline_label'] ?? __('fields.boolean_yes'))),
-            e($same),
-            e($different),
-            e($checked === $default ? $same : $different)
         );
     }
 

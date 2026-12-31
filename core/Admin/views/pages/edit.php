@@ -23,11 +23,10 @@ $parentOptions = $parentOptions ?? [];
 $titleTrans = $page->titleTranslations ?? [];
 $slugTrans  = $page->slugTranslations ?? [];
 $fieldsTrans = $page->fieldsTranslations ?? [];
-// Defaults for showing in non-default language tabs (so translator
-// can see what they're translating). For JSON pages title = label from
-// site.json; for custom pages, the user's saved title.
+// The default title, shown under the field in the other languages' tabs, so
+// the translator can see what they're translating. For JSON pages title =
+// label from site.json; for custom pages, the user's saved title.
 $defaultTitleDisplay = $isCustom ? ($values['title'] ?? '') : (string) ($pageConfig['label'] ?? $pageKey);
-$defaultSlugDisplay  = $isCustom ? ($values['slug'] ?? '') : ltrim((string) ($pageConfig['url'] ?? '/' . $pageKey), '/');
 ?>
 <div class="page-header">
     <div>
@@ -156,46 +155,42 @@ $defaultSlugDisplay  = $isCustom ? ($values['slug'] ?? '') : ltrim((string) ($pa
     <?php if ($i18nEnabled && !empty($languages)): ?>
         <?php foreach ($languages as $lang): ?>
             <div class="lang-panel" data-lang-panel="<?= e($lang->code) ?>" hidden>
-                <div class="lang-panel__note">
-                    <?= __('pages.translating_note', ['lang' => $lang->label]) ?>
-                    <?php if (!$isCustom): ?>
-                        <?= __('pages.translating_note_json_hint') ?>
+                <?php
+                $active = $page->hasTranslationIn($lang->code);
+                $hasCommonFields = \Velk\FieldRenderer::commonFields([...$fieldDefs, ...$seoFields]) !== [];
+                $translationNote = $isCustom ? '' : __('pages.translating_note_json_hint');
+                include __DIR__ . '/../layout/_translation_switch.php';
+                ?>
+
+                <div data-translation-on<?= $active ? '' : ' hidden' ?>>
+                    <div class="form-row">
+                        <div class="field">
+                            <label class="field__label" for="title_<?= e($lang->code) ?>"><?= __('items.field_title') ?> <span class="field__required">*</span></label>
+                            <div class="field__control">
+                                <input class="input" type="text" name="title_translations[<?= e($lang->code) ?>]" id="title_<?= e($lang->code) ?>" value="<?= e($titleTrans[$lang->code] ?? '') ?>" data-required>
+                            </div>
+                            <p class="field__help"><?= __('items.default_value', ['value' => $defaultTitleDisplay]) ?></p>
+                        </div>
+                        <div class="field">
+                            <label class="field__label" for="slug_<?= e($lang->code) ?>"><?= __('pages.field_slug') ?></label>
+                            <div class="field__control">
+                                <input class="input" type="text" name="slug_translations[<?= e($lang->code) ?>]" id="slug_<?= e($lang->code) ?>" value="<?= e($slugTrans[$lang->code] ?? '') ?>">
+                            </div>
+                            <p class="field__help"><?= __('items.url_label') ?> <code><?= e(url(\Velk\Models\Page::fullPath($pageKey, \Velk\App::instance()->config, $lang->code), $lang->code)) ?></code></p>
+                        </div>
+                    </div>
+
+                    <?= \Velk\FieldRenderer::renderTranslation($fieldDefs, $fieldsTrans[$lang->code] ?? [], $lang->code, $page->fields ?? []) ?>
+
+                    <?php if (!empty($seoFields)): ?>
+                        <div class="form-seo">
+                            <div class="form-seo__head">
+                                <h2 class="form-seo__title"><?= __('items.seo_heading') ?> — <?= e($lang->label) ?></h2>
+                            </div>
+                            <?= \Velk\FieldRenderer::renderTranslation($seoFields, $fieldsTrans[$lang->code] ?? [], $lang->code, $page->fields ?? []) ?>
+                        </div>
                     <?php endif; ?>
                 </div>
-
-                <div class="form-row">
-                    <div class="field">
-                        <label class="field__label"><?= __('items.field_title') ?></label>
-                        <div class="field__control">
-                            <input class="input" type="text" name="title_translations[<?= e($lang->code) ?>]" value="<?= e($titleTrans[$lang->code] ?? '') ?>" placeholder="<?= e($defaultTitleDisplay) ?>">
-                        </div>
-                        <p class="field__help"><?= __('items.default_value', ['value' => $defaultTitleDisplay]) ?></p>
-                    </div>
-                    <div class="field">
-                        <label class="field__label"><?= __('pages.field_slug') ?></label>
-                        <div class="field__control">
-                            <input class="input" type="text" name="slug_translations[<?= e($lang->code) ?>]" value="<?= e($slugTrans[$lang->code] ?? '') ?>" placeholder="<?= e($defaultSlugDisplay) ?>">
-                        </div>
-                        <p class="field__help"><?= __('items.url_label') ?> <code><?= e(url(\Velk\Models\Page::fullPath($pageKey, \Velk\App::instance()->config, $lang->code), $lang->code)) ?></code></p>
-                    </div>
-                </div>
-
-                <?php
-                $namePrefix = 'fields_translations[' . $lang->code . ']';
-                $langValues = $fieldsTrans[$lang->code] ?? [];
-                ?>
-                <?php if (!empty($fieldDefs)): ?>
-                    <?= \Velk\FieldRenderer::renderFields($fieldDefs, $langValues, $namePrefix, $page->fields ?? []) ?>
-                <?php endif; ?>
-
-                <?php if (!empty($seoFields)): ?>
-                    <div class="form-seo">
-                        <div class="form-seo__head">
-                            <h2 class="form-seo__title"><?= __('items.seo_heading') ?> — <?= e($lang->label) ?></h2>
-                        </div>
-                        <?= \Velk\FieldRenderer::renderFields($seoFields, $langValues, $namePrefix, $page->fields ?? []) ?>
-                    </div>
-                <?php endif; ?>
             </div>
         <?php endforeach; ?>
     <?php endif; ?>
