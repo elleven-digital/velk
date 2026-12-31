@@ -165,7 +165,7 @@ $commands = [
     },
 
     'migrate' => function () use ($rootPath) {
-        $app = Velk\Bootstrap::boot($rootPath);
+        $app = Velk\Bootstrap::boot($rootPath, theme: false);
         $migrator = new Velk\Migrator($app->db, $app->config->path('migrations'));
         $applied = $migrator->migrate();
         Velk\AutoMigrator::clearFlag($app->config->rootPath() . '/storage');
@@ -179,7 +179,7 @@ $commands = [
     },
 
     'migrate:status' => function () use ($rootPath) {
-        $app = Velk\Bootstrap::boot($rootPath);
+        $app = Velk\Bootstrap::boot($rootPath, theme: false);
         $path = $app->config->path('migrations');
 
         // Um site instalado NÃO guarda os arquivos de migration: install e

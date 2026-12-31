@@ -56,7 +56,13 @@ final class App
         return self::$instance !== null;
     }
 
-    public function register(): void
+    /**
+     * @param bool $theme false = não carrega o functions.php do tema: é como o
+     *        `bin/velk migrate` boota. Com o motor novo e o banco ainda velho,
+     *        um tema que pede o endereço de uma página ao carregar derrubava o
+     *        comando antes de ele aplicar a migration que falta.
+     */
+    public function register(bool $theme = true): void
     {
         $dbConfig = $this->config->get('database');
 
@@ -208,7 +214,7 @@ final class App
         // bootstrap), so we still guard with file_exists — themeInstalled()
         // was already checked above for non-CLI paths.
         $themeFunctions = $this->config->path('theme') . '/functions.php';
-        if (file_exists($themeFunctions)) {
+        if ($theme && file_exists($themeFunctions)) {
             require_once $themeFunctions;
         }
 

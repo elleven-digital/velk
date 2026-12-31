@@ -8,7 +8,8 @@ require_once __DIR__ . '/Autoloader.php';
 
 final class Bootstrap
 {
-    public static function boot(string $rootPath): App
+    /** @param bool $theme false = sem o functions.php do tema (ver App::register) */
+    public static function boot(string $rootPath, bool $theme = true): App
     {
         Autoloader::register($rootPath);
         require_once __DIR__ . '/helpers.php';
@@ -32,7 +33,7 @@ final class Bootstrap
         date_default_timezone_set((string) $config->get('app.timezone', 'UTC'));
 
         $app = new App($config);
-        $app->register();
+        $app->register($theme);
 
         return $app;
     }
