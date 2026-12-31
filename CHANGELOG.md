@@ -3,7 +3,7 @@
 All notable changes to Velk are documented in this file. Format loosely
 follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
-## v3.12.0 - 2026-12-30
+## v3.12.0 - 2026-12-31
 
 > **Two database migrations** (the `api_tokens` table and the conversion of the
 > translations; applied on the first web request, or by `./bin/velk migrate`).
