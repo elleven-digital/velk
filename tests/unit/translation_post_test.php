@@ -195,6 +195,9 @@ test('painel: o topo da aba diz o que o site usa, e os campos só aparecem com a
             check(str_contains($html, '<input type="hidden" name="active_translations[en]" value="0">'), "{$kind}: sem marcar, vai 0 no envio");
             check(preg_match('#<input type="checkbox" name="active_translations\[en\]" value="1"([^>]*)>\s*<span>Tradução ativa</span>#', $html, $m) === 1, "{$kind}: caixa");
             check_same($active, str_contains($m[1], ' checked'), $kind);
+            // A caixa é um controle, e a mensagem vem depois, no bloco dela.
+            check(preg_match('#<div class="lang-panel__note">(.*?)</div>#s', $html, $note) === 1 && !str_contains($note[1], '<input'), "{$kind}: a caixa fica fora da mensagem");
+            check(strpos($html, 'data-translation-switch') < strpos($html, 'lang-panel__note'), "{$kind}: a caixa vem antes da mensagem");
             foreach ([
                 'O site em English usa só o que está nesta aba.' => $active,
                 'Os campos iguais em todos os idiomas ficam na aba Português.' => $active,
